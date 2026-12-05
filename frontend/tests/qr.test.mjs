@@ -30,7 +30,7 @@ test("integrasi A9/C3: 20 marker dan QR memakai ID serta koordinat checkpoint ba
     assert.equal(poi.name, checkpoint.name);
     assert.equal(poi.latitude, checkpoint.latitude);
     assert.equal(poi.longitude, checkpoint.longitude);
-    assert.equal(poi.radiusMeters, 15);
+    assert.equal(poi.radiusMeters, 1.5);
     for (const code of [poi.code, checkpoint.poiCode]) {
       const parsed = parseQr(wrapQr("poi", code, token));
       assert.equal(parsed.ok, true);

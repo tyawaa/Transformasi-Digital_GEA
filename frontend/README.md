@@ -93,7 +93,7 @@ hasil poin. Progres (poin, lencana) bisa dilihat dari tombol poin di peta.
 Sesuai kriteria penerimaan Sprint 3 (PB12): *"Quest terkunci di luar checkpoint terkait"*:
 
 - **Mekanisme Gating Checkpoint**:
-  - Untuk mengakses konten dan quest suatu POI, pengunjung wajib berada di checkpoint terkait yang divalidasi via **Radius GPS (15 meter)** atau **Scan QR koleksi**.
+  - Untuk mengakses konten dan quest suatu POI, pengunjung wajib berada di checkpoint terkait yang divalidasi via **Radius GPS (1,5 meter)** atau **Scan QR koleksi**.
   - Status verifikasi tersimpan dengan masa berlaku aktif **15 menit** (`verifiedUntil`).
   - Saat pengunjung membuka quest / Mini Quiz (`goQuiz()` di `StoryFlow.tsx`), sistem memverifikasi masa aktif checkpoint. Jika masa berlaku habis atau pengunjung belum berada di lokasi, **quest langsung terkunci** dan aplikasi mengarahkan pengunjung untuk memeriksa lokasi GPS atau memindai QR koleksi kembali.
   - Di tingkat backend (PostgreSQL RPC `jawab_quest`), query memvalidasi keberadaan record aktif di `private.poi_verification`. Jika pengunjung mencoba menjawab di luar checkpoint atau setelah token verifikasi kedaluwarsa, server menolak dengan error `403: CHECKPOINT_VERIFICATION_REQUIRED`.
@@ -155,7 +155,7 @@ bisa di-build dan memakai ilustrasi sementara. Foto ditentukan dengan nomor urut
 ### Data POI
 
 `src/data/museum.ts` membaca 20 POI yang sudah disurvei dari `../backend/data/checkpoints.json`.
-ID, nama, zona, koordinat dan radius 15 m berasal dari sumber yang sama dengan penerbit QR backend.
+ID, nama, zona, koordinat dan radius 1,5 m berasal dari sumber yang sama dengan penerbit QR backend.
 Kode tampilan `P01` dan kode dataset `POI-01` mengarah ke UUID yang sama. POI-21 tidak digunakan.
 Posisi denah dan konten draft tetap di frontend; 14 POI memiliki cerita/soal draft, sementara
 konten P15–P20 belum dimasukkan. Mode API mengambil konten dan media dari backend/Storage.
@@ -223,6 +223,7 @@ Selama kunjungan aktif, aplikasi memantau GPS (±1 detik) bila izin lokasi sudah
 (`src/hooks/useGeofence.ts`, logika di `src/domain/geofence.ts`, uji di `tests/geofence.test.mjs`).
 
 - Geofence POI diperiksa setelah pengunjung memilih koleksi dan menekan **Buka cerita**; hanya POI pilihan itu yang diperiksa.
+- Verifikasi memakai aliran posisi peta yang sama, dengan usia bacaan maksimal 5 detik. Posisi lama menunggu pembaruan maksimal 15 detik, lalu menampilkan error dan tombol coba lagi.
 - Perubahan GPS saat berada di peta tidak memeriksa atau membuka cerita POI secara otomatis; zona tetap dipantau.
 - Akurasi > 20 m: banner merah "GPS lemah" (ketuk untuk scan QR); posisi tidak dipakai.
 - "Saya di sini" di judul sayap: pilih ruang manual bila GPS tidak membantu.

@@ -193,7 +193,7 @@ Deno.test("integrasi SQL: migrasi, enam POI, hak akses, QR, jawaban, idempotensi
         equal(row.id_zona, checkpoint.idZona);
         equal(row.latitude, checkpoint.latitude);
         equal(row.longitude, checkpoint.longitude);
-        equal(row.radius, 15);
+        equal(row.radius, 1.5);
         equal(row.is_published, false);
       }
       const zones = await database.query(
@@ -681,7 +681,7 @@ Deno.test("integrasi SQL: migrasi, enam POI, hak akses, QR, jawaban, idempotensi
       await database.exec("begin");
       try {
         await database.query(
-          "update public.poi set latitude=0,longitude=0,radius=15 where id_poi=$1",
+          "update public.poi set latitude=0,longitude=0,radius=1.5 where id_poi=$1",
           [poiId],
         );
         await database.query("select public.buat_sesi_gps($1,$2,$3,'id','dewasa')", [
@@ -695,6 +695,7 @@ Deno.test("integrasi SQL: migrasi, enam POI, hak akses, QR, jawaban, idempotensi
           readonly accuracy: number;
           readonly expected: RegExp;
         }[] = [
+          { latitude: 0, longitude: 2 / 111195, accuracy: 5, expected: /OUTSIDE_POI_AREA/ },
           { latitude: 0, longitude: 0.001, accuracy: 5, expected: /OUTSIDE_POI_AREA/ },
           { latitude: 0, longitude: 0, accuracy: 35, expected: /GPS_ACCURACY_EXCEEDS_20_METERS/ },
           { latitude: 91, longitude: 0, accuracy: 5, expected: /LOCATION_INVALID/ },
@@ -726,7 +727,7 @@ Deno.test("integrasi SQL: migrasi, enam POI, hak akses, QR, jawaban, idempotensi
         await database.exec("rollback to savepoint foreign_session");
         const receipt: JsonObject = await resultObject(
           database,
-          "select public.verifikasi_gps_poi($1,$2,$3,0,0,5) as result",
+          "select public.verifikasi_gps_poi($1,$2,$3,0,0.0000125,5) as result",
           [userId, gpsVisitId, poiId],
         );
         equal(receipt.idPoi, poiId);

@@ -7,8 +7,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Platform } from "react-native";
 import { type Checkpoint, distanceMeters, type Fix, nearestInside, stepGeofence } from "../domain/geofence";
-import { readVisitorLocation, type LocationReading } from "../services/location";
+import { prepareVisitorLocation, type LocationIssue } from "../services/location";
+import { createLocationFeed, type LocationFailureCode, type LocationFeed, LocationFeedError, type LocationSample, LOCATION_MAX_AGE_MS, LOCATION_WAIT_MS } from "../services/locationFeed";
 
 export type GeofenceStatus = "off" | "watching" | "no_permission" | "error" | "simulated";
 
@@ -16,6 +18,8 @@ export type GeofenceState = {
   readonly status: GeofenceStatus;
   readonly error: string | null;
   readonly refresh: () => Promise<void>;
+  /** Bacaan yang sama dengan peta; menunggu aliran GPS bila posisi terakhir sudah kedaluwarsa. */
+  readonly readFix: (signal: AbortSignal) => Promise<Fix>;
   /** Checkpoint terdekat yang sedang dimasuki (ruang aktif). */
   readonly active: Checkpoint | null;
   readonly currentFix: Fix | null;
@@ -49,6 +53,8 @@ export function useGeofence(
   const [weak, setWeak] = useState(false);
   const [card, setCard] = useState<string | null>(null);
   const [simulated, setSimulated] = useState<Fix | null>(null);
+  const [feed] = useState<LocationFeed>(createLocationFeed);
+  const requestedWatch = useRef<boolean>(false);
 
   const inside = useRef<readonly string[]>([]);
   const dismissed = useRef<ReadonlySet<string>>(new Set());
@@ -58,6 +64,7 @@ export function useGeofence(
   onEnterRef.current = onEnter;
 
   const reset = (): void => {
+    feed.reset();
     inside.current = [];
     setActive(null);
     setCurrentFix(null);
@@ -85,8 +92,7 @@ export function useGeofence(
     );
   }, [visitId]);
 
-  const handleFix = useCallback((fix: Fix): void => {
-    setCurrentFix(fix);
+  const evaluateFix = useCallback((fix: Fix): void => {
     const step = stepGeofence(inside.current, fix, checkpointsRef.current);
     setWeak(step.weak);
     if (step.weak) return;
@@ -108,34 +114,86 @@ export function useGeofence(
     if (nearest !== null) setCard(nearest.id);
   }, []);
 
+  const handleSample = useCallback((sample: LocationSample): void => {
+    feed.publish(sample);
+    setCurrentFix(sample.fix);
+    evaluateFix(sample.fix);
+  }, [feed, evaluateFix]);
+
   useEffect((): void => {
-    if (visitId !== null && currentFix !== null) handleFix(currentFix);
+    if (visitId !== null && currentFix !== null) evaluateFix(currentFix);
     // Evaluasi ulang posisi terakhir saat data checkpoint selesai dimuat.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checkpoints, visitId, handleFix]);
+  }, [checkpoints, visitId, evaluateFix]);
+
+  useEffect((): (() => void) => (): void => feed.reset(), [feed, visitId]);
 
   // GPS asli (dimatikan saat simulasi aktif).
   useEffect((): (() => void) | undefined => {
     if (visitId === null || simulated !== null) return undefined;
     let cancelled = false;
     let subscription: Location.LocationSubscription | null = null;
-    function failWatch(message: string): void {
-      console.warn("gea_gps_watch_failed", { message, visitId });
+    let browserWatchId: number | null = null;
+    function failWatch(cause: Error): void {
       if (cancelled) return;
+      console.warn("gea_gps_watch_failed", {
+        message: cause.message, visitId,
+        code: cause instanceof LocationFeedError ? cause.code : cause.name,
+      });
+      feed.fail(cause);
       setCurrentFix(null);
       setActive(null);
       setCard(null);
-      setError(message);
-      setStatus("error");
+      setError(cause.message);
+      setStatus(cause instanceof LocationFeedError && cause.code === "LOCATION_PERMISSION_DENIED" ? "no_permission" : "error");
     }
     (async (): Promise<void> => {
       try {
         setError(null);
-        const permission = await Location.getForegroundPermissionsAsync();
-        if (cancelled) return;
-        if (!permission.granted) {
-          setCurrentFix(null);
-          setStatus("no_permission");
+        const interactive: boolean = requestedWatch.current;
+        requestedWatch.current = false;
+        if (interactive) {
+          const issue: LocationIssue | null = await prepareVisitorLocation((): void => undefined);
+          if (cancelled) return;
+          if (issue !== null) {
+            failWatch(new LocationFeedError(
+              issue === "permission_denied" || issue === "permission_blocked" ? "LOCATION_PERMISSION_DENIED" : "LOCATION_UNAVAILABLE",
+              `Lokasi belum dapat dipantau (${issue}). Periksa izin dan layanan lokasi, lalu coba lagi.`,
+            ));
+            return;
+          }
+        } else {
+          const permission: Location.LocationPermissionResponse = await Location.getForegroundPermissionsAsync();
+          if (cancelled) return;
+          if (!permission.granted) {
+            failWatch(new LocationFeedError("LOCATION_PERMISSION_DENIED", "Izin lokasi belum diberikan. Tekan Periksa lokasi lagi untuk mengaktifkannya."));
+            return;
+          }
+        }
+        if (Platform.OS === "web") {
+          if (!window.isSecureContext || !("geolocation" in navigator)) {
+            failWatch(new LocationFeedError("LOCATION_UNAVAILABLE", "Lokasi browser tidak tersedia. Buka aplikasi melalui HTTPS dan periksa izin lokasi."));
+            return;
+          }
+          // ExpoLocation.web mengabaikan callback error watchPosition; gunakan API browser langsung.
+          browserWatchId = navigator.geolocation.watchPosition(
+            (position: GeolocationPosition): void => {
+              if (cancelled) return;
+              setError(null);
+              setStatus("watching");
+              handleSample({
+                fix: { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyMeters: position.coords.accuracy },
+                timestampMs: position.timestamp,
+                source: "device",
+              });
+            },
+            (cause: GeolocationPositionError): void => {
+              const code: LocationFailureCode = cause.code === 1 ? "LOCATION_PERMISSION_DENIED" : cause.code === 3 ? "LOCATION_TIMEOUT" : "LOCATION_UNAVAILABLE";
+              failWatch(new LocationFeedError(code, `Pemantauan lokasi browser gagal (kode ${cause.code}): ${cause.message || code}. Periksa lokasi lagi atau gunakan QR koleksi.`));
+            },
+            { enableHighAccuracy: true, maximumAge: LOCATION_MAX_AGE_MS, timeout: LOCATION_WAIT_MS },
+          );
+          setStatus("watching");
           return;
         }
         const watchOptions: Location.LocationOptions & PositionOptions = {
@@ -148,49 +206,47 @@ export function useGeofence(
             if (cancelled) return;
             setError(null);
             setStatus("watching");
-            handleFix({
-              latitude: position.coords.latitude,
-              longitude: position.coords.longitude,
-              accuracyMeters: position.coords.accuracy ?? Number.POSITIVE_INFINITY,
+            handleSample({
+              fix: {
+                latitude: position.coords.latitude,
+                longitude: position.coords.longitude,
+                accuracyMeters: position.coords.accuracy ?? Number.POSITIVE_INFINITY,
+              },
+              timestampMs: position.timestamp,
+              source: "device",
             });
           },
-          failWatch,
+          (message: string): void => failWatch(new LocationFeedError("LOCATION_UNAVAILABLE", message)),
         );
         if (cancelled) subscription.remove();
         else setStatus("watching");
       } catch (cause: unknown) {
-        failWatch(cause instanceof Error ? cause.message : String(cause));
+        failWatch(cause instanceof Error ? cause : new Error(String(cause)));
       }
     })();
     return (): void => {
       cancelled = true;
       subscription?.remove();
+      if (browserWatchId !== null) navigator.geolocation.clearWatch(browserWatchId);
       setStatus("off");
     };
-  }, [visitId, simulated, handleFix, watchRevision]);
+  }, [visitId, simulated, handleSample, watchRevision, feed]);
+
+  const readFix = useCallback((signal: AbortSignal): Promise<Fix> => {
+    if (signal.aborted) return Promise.reject(signal.reason);
+    if (visitId === null) return Promise.reject(new LocationFeedError("LOCATION_STOPPED", "Mulai kunjungan sebelum memeriksa lokasi koleksi."));
+    if (feed.current() === null) {
+      feed.restart();
+      requestedWatch.current = true;
+      setWatchRevision((revision: number): number => revision + 1);
+    }
+    return feed.read(signal);
+  }, [feed, visitId]);
 
   async function refresh(): Promise<void> {
-    const reading: LocationReading = await readVisitorLocation((): void => undefined).catch((cause: unknown): never => {
-      setCurrentFix(null);
-      setActive(null);
-      setCard(null);
-      setError(cause instanceof Error ? cause.message : String(cause));
-      setStatus("error");
-      throw cause;
-    });
-    if (reading.status !== "available") {
-      const message: string = `Lokasi belum dapat dibaca (${reading.status}). Periksa izin dan layanan lokasi, atau pindai QR.`;
-      setCurrentFix(null);
-      setActive(null);
-      setCard(null);
-      setError(message);
-      setStatus(reading.status === "permission_denied" || reading.status === "permission_blocked" ? "no_permission" : "error");
-      throw new Error(message);
-    }
     setSimulated(null);
-    setError(null);
-    handleFix(reading.location);
-    setWatchRevision((revision: number): number => revision + 1);
+    reset();
+    await readFix(new AbortController().signal);
   }
 
   // Posisi buatan dari Mode uji.
@@ -198,8 +254,8 @@ export function useGeofence(
     if (simulated === null || visitId === null) return;
     setError(null);
     setStatus("simulated");
-    handleFix(simulated);
-  }, [simulated, visitId, handleFix]);
+    handleSample({ fix: simulated, timestampMs: Date.now(), source: "simulation" });
+  }, [simulated, visitId, handleSample]);
 
   const dismiss = useCallback((id: string): void => {
     const next = new Set(dismissed.current);
@@ -216,5 +272,5 @@ export function useGeofence(
     setSimulated(fix);
   }, []);
 
-  return { status, error, refresh, active, currentFix, weak, card, dismiss, simulate, fix: currentFix };
+  return { status, error, refresh, readFix, active, currentFix, weak, card, dismiss, simulate, fix: currentFix };
 }

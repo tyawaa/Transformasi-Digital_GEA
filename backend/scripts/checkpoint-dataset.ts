@@ -23,7 +23,7 @@ export type Checkpoint = Coordinate & {
   readonly idZona: string;
   readonly name: string;
   readonly originalName: string;
-  readonly radiusMeters: 15;
+  readonly radiusMeters: 1.5;
   readonly triggerMethod: "gps";
   readonly gpsAccuracyMeters: number | null;
   readonly surveyDate: string | null;
@@ -67,8 +67,8 @@ function parseCheckpoint(value: unknown): Checkpoint {
     latitude: finiteNumber(poi.latitude, `${poiCode}.latitude`),
     longitude: finiteNumber(poi.longitude, `${poiCode}.longitude`),
   });
-  if (poi.radiusMeters !== 15 || poi.triggerMethod !== "gps") {
-    throw new ValidationError(`${poiCode} harus memakai radiusMeters 15 dan triggerMethod gps.`);
+  if (poi.radiusMeters !== 1.5 || poi.triggerMethod !== "gps") {
+    throw new ValidationError(`${poiCode} harus memakai radiusMeters 1.5 dan triggerMethod gps.`);
   }
   const accuracy: number | null = poi.gpsAccuracyMeters === null
     ? null
@@ -102,7 +102,7 @@ function parseCheckpoint(value: unknown): Checkpoint {
     name: text(poi.name, `${poiCode}.name`, 200),
     originalName: text(poi.originalName, `${poiCode}.originalName`, 200),
     ...coordinate,
-    radiusMeters: 15,
+    radiusMeters: 1.5,
     triggerMethod: "gps",
     gpsAccuracyMeters: accuracy,
     surveyDate,
@@ -114,7 +114,7 @@ function parseCheckpoint(value: unknown): Checkpoint {
 }
 
 /**
- * A9: 20 POI, dua sayap, koordinat WGS84 dan radius checkpoint 15 m.
+ * A9: 20 POI, dua sayap, koordinat WGS84 dan radius checkpoint 1,5 m.
  * Status survei mengikuti konfirmasi pemilik data; metadata kosong tidak membatalkannya.
  * POI-10 dan POI-11 memiliki titik dan ID koleksi berbeda.
  * Dataset ini tidak menetapkan pusat/radius zona atau batas geofence museum.

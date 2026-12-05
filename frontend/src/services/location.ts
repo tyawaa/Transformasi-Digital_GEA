@@ -112,6 +112,26 @@ export async function openLocationServicesSettings(): Promise<void> {
   await Linking.openSettings();
 }
 
+/** Meminta akses foreground dan layanan lokasi tanpa membuat permintaan posisi kedua. */
+export async function prepareVisitorLocation(
+  onProgress: (message: string, english: string) => void,
+): Promise<LocationIssue | null> {
+  if (Platform.OS === "web") return null;
+  onProgress("Memeriksa izin lokasi...", "Checking location permission…");
+  const current: Location.LocationPermissionResponse = await Location
+    .getForegroundPermissionsAsync();
+  if (!current.granted && !current.canAskAgain) return "permission_blocked";
+  const permission: Location.LocationPermissionResponse = current.granted
+    ? current
+    : await Location.requestForegroundPermissionsAsync();
+  if (!permission.granted) {
+    return permission.canAskAgain ? "permission_denied" : "permission_blocked";
+  }
+  onProgress("Memeriksa GPS perangkat...", "Checking your device’s GPS…");
+  const enabled: boolean = await enableLocationServices();
+  return enabled ? null : "disabled";
+}
+
 /** Hanya izin foreground; lokasi tidak dibaca sampai pengunjung menekan tombol. */
 export async function readVisitorLocation(
   onProgress: (message: string, english: string) => void,
@@ -120,19 +140,8 @@ export async function readVisitorLocation(
     onProgress("Mencari posisi lokasi browser. Izinkan lokasi jika diminta...", "Finding your location in the browser. Allow location access if prompted…");
     return readBrowserLocation();
   }
-  onProgress("Memeriksa izin lokasi...", "Checking location permission…");
-  const current: Location.LocationPermissionResponse = await Location
-    .getForegroundPermissionsAsync();
-  if (!current.granted && !current.canAskAgain) return { status: "permission_blocked" };
-  const permission: Location.LocationPermissionResponse = current.granted
-    ? current
-    : await Location.requestForegroundPermissionsAsync();
-  if (!permission.granted) {
-    return { status: permission.canAskAgain ? "permission_denied" : "permission_blocked" };
-  }
-  onProgress("Memeriksa GPS perangkat...", "Checking your device’s GPS…");
-  const enabled: boolean = await enableLocationServices();
-  if (!enabled) return { status: "disabled" };
+  const issue: LocationIssue | null = await prepareVisitorLocation(onProgress);
+  if (issue !== null) return { status: issue };
   onProgress("Mencari posisi GPS...", "Finding your GPS location…");
   return readCurrentPosition();
 }

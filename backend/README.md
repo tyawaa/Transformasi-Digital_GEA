@@ -200,7 +200,7 @@ Representasi museum adalah lingkaran pusat+radius dalam meter, usulan teknis ses
 masih perlu mengesahkan batasnya berdasarkan survei/peta gedung. Konfigurasi melalui secret
 `GEA_MUSEUM_LATITUDE`, `GEA_MUSEUM_LONGITUDE`, `GEA_MUSEUM_RADIUS_METERS`, dan `GEA_MUSEUM_ZONE_ID`
 yang merujuk zona dalam DB. Koordinat memakai derajat geografis WGS84. Zona/checkpoint pada ERD
-berbeda dari batas seluruh museum. Radius checkpoint 15 m dan ambang akurasi GPS 20 m tidak boleh
+berbeda dari batas seluruh museum. Radius checkpoint 1,5 m dan ambang akurasi GPS 20 m tidak boleh
 dijadikan radius museum secara otomatis.
 
 | Kondisi                             | Status backend         | Perilaku aplikasi                                                 |
@@ -227,7 +227,7 @@ validasi geofence untuk prototipe, bukan sistem anti-spoofing GPS.
 Scope saat ini adalah POI-01 sampai POI-20: 11 koleksi Left Wing dan 9 koleksi Right Wing. POI-21
 dikeluarkan. Sumber data checkpoint adalah `data/checkpoints.json`; koordinat desimal WGS84 sudah
 dikonfirmasi pemilik data. Nilai koordinat asal dan folder foto referensi disimpan untuk
-penelusuran. Radius tiap POI adalah 15 m, terpisah dari batas museum dan radius zona. Koordinat
+penelusuran. Radius tiap POI adalah 1,5 m, terpisah dari batas museum dan radius zona. Koordinat
 POI-10 adalah `-6.900649, 107.621063`; POI-11 adalah `-6.900694, 107.621056`.
 Pemilik data mengonfirmasi seluruh POI sudah disurvei pada 10 November 2026. Status
 tersebut disimpan sebagai `surveyCompleted: true`. Akurasi GPS dan nama surveyor yang belum dicatat

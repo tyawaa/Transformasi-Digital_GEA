@@ -55,7 +55,7 @@ Deno.test("A9: 20 POI final, dua sayap, koordinat desimal dan template B6 konsis
   equal(dataset.pois[9]?.sourceLongitude, "107621063.000000");
   equal(dataset.pois[10]?.latitude, -6.900694);
   equal(dataset.pois[10]?.longitude, 107.621056);
-  equal(dataset.pois.every((poi: Checkpoint): boolean => poi.radiusMeters === 15), true);
+  equal(dataset.pois.every((poi: Checkpoint): boolean => poi.radiusMeters === 1.5), true);
   equal(dataset.pois.every((poi: Checkpoint): boolean => poi.gpsAccuracyMeters === null), true);
   throws((): string => prepareInitialSeed(template), /belum disetujui/);
 });

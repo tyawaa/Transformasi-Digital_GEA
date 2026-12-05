@@ -28,6 +28,7 @@ type Props = {
   readonly onSuggest: () => void;
   readonly onFinish: () => void;
   readonly onSummary: () => void;
+  readonly onStartNewVisit: (() => void) | null;
   readonly onExitDirections: () => void;
   /** "Istirahat dulu": melanjutkan hitung mundur rencana kunjungan. */
   readonly onResume: () => void;
@@ -90,6 +91,8 @@ export function VisitSheet(props: Props): ReactElement | null {
             <View style={styles.actions}>
               {(props.panel === "closing_prepare" || props.panel === "closed") && <Button label={t("Arah ke pintu keluar", "Directions to the exit")}
                 tone="secondary" appearance="outline" onPress={props.onExitDirections} />}
+              {completed && props.onStartNewVisit !== null && <Button label={t("Mulai kunjungan baru", "Start a new visit")}
+                tone="secondary" appearance="fill" disabled={props.busy} onPress={props.onStartNewVisit} />}
               {paused ? <Button label={t("Lanjutkan Menjelajah", "Keep Exploring")} tone="primary" appearance="fill" onPress={props.onResume} />
                 : completed ? <Button label={props.busy ? t("Menyimpan kunjungan…", "Saving your visit…") : t("Lihat ringkasan kunjungan", "View visit summary")}
                 tone="primary" appearance="fill" disabled={props.busy} onPress={props.onSummary} />

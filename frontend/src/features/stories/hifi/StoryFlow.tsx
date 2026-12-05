@@ -23,7 +23,7 @@ import {
   type BadgeId,
 } from "../../../domain/points";
 import { GeaServiceError, readableError } from "../../../services/api";
-import { readVisitorLocation, type LocationReading } from "../../../services/location";
+import { LocationFeedError } from "../../../services/locationFeed";
 import { type Fix, stepGeofence } from "../../../domain/geofence";
 import { type StoriesSource } from "../../../services/stories";
 import type { CapturedPhoto } from "../../../services/photo";
@@ -74,8 +74,8 @@ type Props = {
   /** Token QR koleksi yang sudah dipindai dari peta; langsung diverifikasi. */
   readonly initialToken?: string | null;
   readonly gpsFix: Fix | null;
-  /** Posisi yang dipilih secara eksplisit dalam Mode uji GPS; null memakai bacaan perangkat baru. */
-  readonly gpsSimulation: Fix | null;
+  /** Membaca aliran GPS yang sama dengan peta, termasuk posisi Mode uji yang dipilih eksplisit. */
+  readonly readGpsFix: (signal: AbortSignal) => Promise<Fix>;
   readonly progressOf: (poiId: string) => PoiProgress;
   readonly onProgress: (poiId: string, patch: Partial<PoiProgress>) => void;
   readonly onAnswer: (answer: AnswerResult) => void;
@@ -187,6 +187,7 @@ function StoryFlowSteps(props: Props & { readonly onRewards: (items: readonly { 
   const [gpsAttempt, setGpsAttempt] = useState<number>(0);
   const [gpsLabel, setGpsLabel] = useState<readonly [string, string] | null>(null);
   const [gpsError, setGpsError] = useState<readonly [string, string] | null>(null);
+  const [gpsFailureCode, setGpsFailureCode] = useState<string | null>(null);
   const checkpoint = museumPoiById(poiId);
   const gpsInsidePoi: boolean = checkpoint !== undefined && props.gpsFix !== null &&
     stepGeofence([], props.gpsFix, [{ ...checkpoint, id: poiId }]).inside.includes(poiId);
@@ -231,31 +232,32 @@ function StoryFlowSteps(props: Props & { readonly onRewards: (items: readonly { 
   useEffect((): (() => void) | undefined => {
     if (step !== "gps") return undefined;
     let active: boolean = true;
+    const controller: AbortController = new AbortController();
     setError(null);
-    setGpsLabel(null);
+    setGpsLabel(["Menunggu posisi terbaru dari peta...", "Waiting for the latest map location…"]);
     setGpsError(null);
+    setGpsFailureCode(null);
     async function verifyGps(): Promise<void> {
-      const reading: LocationReading = props.gpsSimulation === null
-        ? await readVisitorLocation((message, english): void => { if (active) setGpsLabel([message, english]); })
-        : { status: "available", location: props.gpsSimulation };
+      const location: Fix = await props.readGpsFix(controller.signal);
       if (!active) return;
-      if (reading.status !== "available") {
-        throw new GeaServiceError(0, "LOCATION_UNAVAILABLE", "Posisi belum dapat dibaca. Periksa izin lokasi dan coba lagi, atau gunakan QR koleksi.");
-      }
-      const result: PoiVerification = await source.verifyPoiGps(visit.id_sesi, poiId, reading.location, language, visit.profil);
+      setGpsLabel(["Memverifikasi jarak ke koleksi...", "Verifying your distance to the collection…"]);
+      const result: PoiVerification = await source.verifyPoiGps(visit.id_sesi, poiId, location, language, visit.profil);
       if (active) acceptVerification(result);
     }
     void verifyGps().catch((cause: unknown): void => {
-      console.warn("gea_poi_gps_failed", { poiId, error: readableError(cause) });
-      if (active) setGpsError([readableError(cause), englishGpsError(cause)]);
+      if (!active) return;
+      const code: string = cause instanceof GeaServiceError || cause instanceof LocationFeedError ? cause.code : "GPS_VERIFICATION_FAILED";
+      console.warn("gea_poi_gps_failed", { poiId, visitId: visit.id_sesi, code, error: readableError(cause) });
+      setGpsFailureCode(code);
+      setGpsError([readableError(cause), englishGpsError(cause)]);
     });
-    return (): void => { active = false; };
+    return (): void => { active = false; controller.abort(); };
     // Pembaruan GPS tidak membatalkan verifikasi yang sedang berjalan.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, poiId, gpsAttempt]);
+  }, [step, poiId, gpsAttempt, props.readGpsFix]);
 
   useEffect((): void => {
-    if (step === "gps" && gpsError !== null && gpsInsidePoi) {
+    if (step === "gps" && gpsFailureCode === "OUTSIDE_POI_AREA" && gpsInsidePoi) {
       setGpsAttempt((attempt: number): number => attempt + 1);
     }
     // Coba lagi otomatis hanya saat posisi baru masuk radius, bukan berulang saat layanan gagal.
@@ -618,6 +620,20 @@ function StoryFlowSteps(props: Props & { readonly onRewards: (items: readonly { 
 }
 
 function englishGpsError(cause: unknown): string {
+  if (cause instanceof LocationFeedError) {
+    switch (cause.code) {
+      case "LOCATION_TIMEOUT":
+        return "No location received within 15 seconds. Check location services and try again, or scan the collection QR code.";
+      case "LOCATION_PERMISSION_DENIED":
+        return "Allow location access, then check again or scan the collection QR code.";
+      case "LOCATION_ACCURACY_UNAVAILABLE":
+        return "Location accuracy is unavailable. Check again or scan the collection QR code.";
+      case "LOCATION_STOPPED":
+        return "Location monitoring has stopped. Open the collection again.";
+      case "LOCATION_UNAVAILABLE":
+        return "Location services are unavailable. Check your device and browser settings, then try again or scan the collection QR code.";
+    }
+  }
   if (cause instanceof GeaServiceError) {
     switch (cause.code) {
       case "GPS_ACCURACY_EXCEEDS_20_METERS":

@@ -7,6 +7,7 @@ import { colors } from "./src/design/tokens";
 import { GeaFontsProvider, GeaText } from "./src/design/typography";
 import type { PoiSummary, Visit } from "./src/domain/contracts";
 import { preferencesSchema } from "./src/domain/contracts";
+import { museumAccessAt } from "./src/domain/museumHours";
 import { availableBadges, type BadgeContext, type BadgeDef, badgeBonus, badgeProgress, type BadgeId, badges as badgeDefs, earnedBadges, poiStatus, type PoiRef, totalPoints } from "./src/domain/points";
 import { devicePhotoPoints, localActivityPoints, type PoiProgress } from "./src/features/stories/progress";
 import { useQuestDays } from "./src/features/progress/useQuestDays";
@@ -547,6 +548,18 @@ function Home(): ReactElement {
     );
   }
 
+  function startNewVisit(): void {
+    visitState.endVisit();
+    setRequestedPanel(null);
+    setClosedAcknowledged(false);
+    setMapDestination("pois");
+    setScanMessage(null);
+    setScanNotice(null);
+    setScanState("scanning");
+    setScreen(storiesMockEnabled ? { name: "scan" } : { name: "map" });
+    if (!storiesMockEnabled) void session.checkLocation();
+  }
+
   const visitSheet: ReactElement | null = closingAtMs !== null && visit !== null ? <VisitSheet key={`${panel}:${endsAtMs}`}
         panel={panel} closingAtMs={closingAtMs} options={options} suggestion={suggestion}
         busy={lifecycle.busy} error={lifecycle.error}
@@ -557,6 +570,7 @@ function Home(): ReactElement {
         onFinish={(): void => { void finishVisit(); }}
         onExitDirections={(): void => { setMapDestination("exit"); setClosedAcknowledged(visitEnded); setScreen({ name: "map" }); void dismissVisitPanel(); }}
         onSummary={(): void => { setClosedAcknowledged(true); setScreen({ name: "summary" }); }}
+        onStartNewVisit={museumAccessAt(clock.nowMs) === "open" ? startNewVisit : null}
         onResume={resumeVisit} /> : null;
 
   if (screen.name === "story" && visit !== null && !visitEnded) {
@@ -570,7 +584,7 @@ function Home(): ReactElement {
           poiId={screen.poiId}
           initialToken={screen.token}
           gpsFix={geofence.currentFix}
-          gpsSimulation={geofence.status === "simulated" ? geofence.currentFix : null}
+          readGpsFix={geofence.readFix}
           progressOf={progressOf}
           onProgress={visitState.update}
           onAnswer={visitState.recordAnswer}
