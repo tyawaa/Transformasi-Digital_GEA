@@ -574,12 +574,7 @@ function Home(): ReactElement {
   }
 
   function startNewVisit(): void {
-    visitState.endVisit();
-    setRequestedPanel(null);
-    setClosedAcknowledged(false);
-    setMapDestination("pois");
-    setScanMessage(null);
-    setScanNotice(null);
+    startNewSession();
     setScanState("scanning");
     setScreen(storiesMockEnabled ? { name: "scan" } : { name: "map" });
     if (!storiesMockEnabled) void session.checkLocation();
