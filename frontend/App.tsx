@@ -1,7 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import { StatusBar } from "expo-status-bar";
-import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { type ReactElement, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Linking, Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { colors } from "./src/design/tokens";
 import { GeaFontsProvider, GeaText } from "./src/design/typography";
@@ -11,7 +11,7 @@ import { museumAccessAt } from "./src/domain/museumHours";
 import { availableBadges, type BadgeContext, type BadgeDef, badgeBonus, badgeProgress, type BadgeId, badges as badgeDefs, earnedBadges, poiStatus, type PoiRef, totalPoints } from "./src/domain/points";
 import { devicePhotoPoints, localActivityPoints, type PoiProgress } from "./src/features/stories/progress";
 import { useQuestDays } from "./src/features/progress/useQuestDays";
-import { LanguageSettingsProvider, useLanguage } from "./src/features/preferences/LanguageSettings";
+import { LanguageSettingsProvider, SettingsControl, useLanguage } from "./src/features/preferences/LanguageSettings";
 import { questKind, questPlan } from "./src/features/stories/questPlan";
 import {
   activePois,
@@ -27,10 +27,10 @@ import { PreferencesScreen } from "./src/features/preferences/PreferencesScreen"
 import { usePreferences } from "./src/features/preferences/usePreferences";
 import type { Preferences } from "./src/features/preferences/usePreferences";
 import { formatCountdown, museumClosingAt, visitWindow } from "./src/features/preferences/visitTiming";
-import { closingTimeLabel, EXIT_BUFFER_MS, extensionOptions, MINUTE_MS, suggestNextPoi, visitPrompt, type VisitPrompt, type VisitSuggestion } from "./src/features/visit/lifecycle";
+import { closingTimeLabel, EXIT_BUFFER_MS, extensionOptions, MINUTE_MS, reductionOptions, suggestNextPoi, visitPrompt, type VisitPrompt, type VisitSuggestion } from "./src/features/visit/lifecycle";
 import { VisitSheet, type VisitPanel } from "./src/features/visit/VisitSheet";
 import { useVisitLifecycle } from "./src/features/visit/useVisitLifecycle";
-import { profileForAge, recommendRoute, type Route } from "./src/features/preferences/recommend";
+import { profileForAge, recommendRoute, recommendRouteForBudget, type Route } from "./src/features/preferences/recommend";
 import { ProgressScreen } from "./src/features/progress/ProgressScreen";
 import { wingEnabled, wingsMode } from "./src/config/wings";
 import { useVisitProgress } from "./src/features/progress/useVisitProgress";
@@ -46,7 +46,7 @@ import { useAuthRefresh } from "./src/hooks/useAuthRefresh";
 import { useVisitSession } from "./src/hooks/useVisitSession";
 import { useGeofence } from "./src/hooks/useGeofence";
 import { useVisitClock } from "./src/hooks/useVisitClock";
-import { stopEyesFreeNarration } from "./src/features/eyesfree/engine";
+import { resetEyesFreeVisit, stopEyesFreeNarration } from "./src/features/eyesfree/engine";
 import type { Checkpoint, Fix } from "./src/domain/geofence";
 import type { GpsTest } from "./src/features/map/MapScreen";
 import { MOCK_ENTRANCE_QR, MOCK_ENTRANCE_TOKEN, mockPoiQr, mockZoneToken } from "./src/mocks/stories";
@@ -106,6 +106,15 @@ type Screen =
   | { readonly name: "share" }
   | { readonly name: "story"; readonly poiId: string; readonly token: string | null };
 
+function ScreenWithSettings({ children }: { readonly children: ReactNode }): ReactElement {
+  return (
+    <View style={{ flex: 1 }}>
+      {children}
+      <SettingsControl />
+    </View>
+  );
+}
+
 function Home(): ReactElement {
   const { language, t } = useLanguage();
   useAuthRefresh();
@@ -114,6 +123,8 @@ function Home(): ReactElement {
   const { busy, error: operationError, clearError, runOperation } = useOperation();
   const visitState = useVisitProgress(storiesSource);
   const { visit, progress, progressOf } = visitState;
+  const visitId: string | null = visit?.id_sesi ?? null;
+  useEffect((): void => resetEyesFreeVisit(visitId), [visitId]);
   const effectivePreferences: Preferences | null = visit?.personalization ?? preferences.preferences;
   const profile = profileForAge(effectivePreferences);
   const session = useVisitSession(api, runOperation, profile);
@@ -146,6 +157,7 @@ function Home(): ReactElement {
   const [closedAcknowledged, setClosedAcknowledged] = useState<boolean>(false);
   const [mapDestination, setMapDestination] = useState<"exit" | "pois">("pois");
   const automaticFinishAttempt = useRef<string | null>(null);
+  const newSessionPending = useRef<boolean>(false);
   useEffect((): void => {
     if (!museumClosed) automaticFinishAttempt.current = null;
     if (visit === null || visit.status === "selesai" || !museumClosed || lifecycle.busy || lifecycle.error !== null) return;
@@ -286,8 +298,7 @@ function Home(): ReactElement {
       localBadges.filter((id: BadgeId): boolean => !visitState.rewards.badges.includes(id)),
     )
     : totalPoints(refs, progress, badgeContext));
-  // Anggaran rute memakai waktu mulai yang tetap, sehingga progres dan timer tidak mengubah rutenya.
-  const route: Route | null = useMemo((): Route | null => {
+  const originalRoute: Route | null = useMemo((): Route | null => {
     if (storiesSource.kind === "api" && visit !== null) {
       if (visit.personalization == null || visit.route_codes == null || visit.route_minutes == null || visit.closing_limited == null) return null;
       return {
@@ -304,6 +315,17 @@ function Home(): ReactElement {
       new Date(startedAtMs ?? Date.now()),
     );
   }, [effectivePreferences, summaries, startedAtMs, visit]);
+  const availableUntilMs: number | null = endsAtMs === null || closingAtMs === null ? null
+    : Math.min(endsAtMs + pausedMs, closingAtMs - EXIT_BUFFER_MS);
+  const routeBudgetMinutes: number = availableUntilMs === null ? 0 : Math.max(0, Math.floor((availableUntilMs - clock.nowMs) / MINUTE_MS));
+  const closingLimitsRoute: boolean = availableUntilMs !== null && endsAtMs !== null && availableUntilMs < endsAtMs + pausedMs;
+  const route: Route | null = useMemo((): Route | null => {
+    if (visit === null || visitEnded || effectivePreferences === null || availableUntilMs === null) return originalRoute;
+    const available: readonly string[] = mapPois.filter((poi: MapPoi): boolean =>
+      poi.id !== null && poi.status !== "selesai"
+    ).map((poi: MapPoi): string => poi.museum.code);
+    return recommendRouteForBudget(effectivePreferences, available, routeBudgetMinutes, closingLimitsRoute);
+  }, [visit, visitEnded, effectivePreferences, availableUntilMs, originalRoute, mapPois, routeBudgetMinutes, closingLimitsRoute]);
   /** Ruangan berikutnya di rute yang belum selesai (selain ruangan yang sedang dibuka). */
   function nextStop(exceptPoiId: string): string | null {
     const next: MapPoi | undefined = route?.codes
@@ -313,8 +335,8 @@ function Home(): ReactElement {
       );
     return next === undefined ? null : `${next.museum.code} · ${next.museum.name}`;
   }
-  const routeDone: boolean = route !== null && route.codes.length > 0 &&
-    route.codes.every((code: string): boolean => {
+  const routeDone: boolean = originalRoute !== null && originalRoute.codes.length > 0 &&
+    originalRoute.codes.every((code: string): boolean => {
       const match = mapPois.find((poi: MapPoi): boolean => poi.museum.code === code);
       return match !== undefined && match.status === "selesai";
     });
@@ -346,9 +368,10 @@ function Home(): ReactElement {
     })),
   ], [mapPois, screen]);
   const geofence = useGeofence({ visitId: visit?.id_sesi ?? null, checkpoints: visitEnded ? [] : checkpoints });
-  const options: readonly number[] = endsAtMs === null || closingAtMs === null || visitEnded ? [] : extensionOptions(endsAtMs, closingAtMs, clock.nowMs);
-  const suggestionBudgetMs: number = endsAtMs === null || closingAtMs === null ? 0
-    : Math.min(endsAtMs, closingAtMs - EXIT_BUFFER_MS) - clock.nowMs;
+  const options: readonly number[] = endsAtMs === null || closingAtMs === null || visitEnded ? [] : [
+    ...reductionOptions(endsAtMs, clock.nowMs), ...extensionOptions(endsAtMs, closingAtMs, clock.nowMs),
+  ];
+  const suggestionBudgetMs: number = availableUntilMs === null ? 0 : availableUntilMs - clock.nowMs;
   const suggestion: VisitSuggestion | null = suggestNextPoi(
     mapPois.filter((poi: MapPoi): boolean => poi.id !== null && poi.status !== "selesai").map((poi: MapPoi): typeof poi.museum => poi.museum),
     effectivePreferences, geofence.currentFix, suggestionBudgetMs,
@@ -369,9 +392,11 @@ function Home(): ReactElement {
     if (promptKey !== null) await lifecycle.dismiss(promptKey);
     setRequestedPanel(null);
   }
-  async function extendVisit(minutes: number): Promise<void> {
+  async function adjustVisitTime(minutes: number): Promise<void> {
     if (endsAtMs === null || closingAtMs === null) return;
-    if (await lifecycle.extend(minutes, endsAtMs, closingAtMs)) {
+    if (await lifecycle.adjustTime(minutes, endsAtMs, closingAtMs)) {
+      setRecommendedCode(null);
+      setRouteToast(true);
       await dismissVisitPanel();
     }
   }
@@ -452,40 +477,47 @@ function Home(): ReactElement {
   }
 
   if (onboarding.state === "loading" || preferences.state === "loading" || !visitState.ready) {
-    return <View style={{ flex: 1, backgroundColor: colors.primary[300] }} />;
+    return <ScreenWithSettings><View style={{ flex: 1, backgroundColor: colors.primary[300] }} /></ScreenWithSettings>;
   }
   if (visitState.error !== null) {
     return (
-      <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 16, backgroundColor: colors.primary[300] }}>
-        <GeaText variant="heading24" color={colors.primary[900]}>{t("Progres kunjungan belum dapat dimuat", "Could not load visit progress")}</GeaText>
-        <GeaText variant="body16" color={colors.primary[900]} accessibilityRole="alert">{visitState.error}</GeaText>
-        <StoryButton label={t("Coba lagi", "Try again")} onPress={visitState.retry} />
-        <StoryButton label={t("Akhiri kunjungan ini", "End this visit")} onPress={visitState.endVisit} />
-      </View>
+      <ScreenWithSettings>
+        <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 16, backgroundColor: colors.primary[300] }}>
+          <GeaText variant="heading24" color={colors.primary[900]}>{t("Progres kunjungan belum dapat dimuat", "Could not load visit progress")}</GeaText>
+          <GeaText variant="body16" color={colors.primary[900]} accessibilityRole="alert">{visitState.error}</GeaText>
+          <StoryButton label={t("Coba lagi", "Try again")} onPress={visitState.retry} />
+          <StoryButton label={t("Akhiri kunjungan ini", "End this visit")} onPress={(): void => { void startNewVisit(); }} />
+        </View>
+      </ScreenWithSettings>
     );
   }
-  /**
-   * DF-06 Sesi baru: kunjungan lama selesai, mulai lagi dari peta awal. Rute dan waktu dihitung ulang
-   * dari sesi baru; progres POI, poin, lencana sesi lama dihapus dari perangkat; audio dihentikan.
-   */
-  function startNewSession(): void {
-    stopEyesFreeNarration();
-    visitState.endVisit();
-    session.reset();
-    geofence.simulate(null);
-    setScreen({ name: "map" });
-    setRequestedPanel(null);
-    setRecommendedCode(null);
-    setClosedAcknowledged(false);
-    setMapDestination("pois");
-    setDemoOffsetMs(0);
-    setPlanError(null);
-    setRouteToast(false);
-    setQrZoneIntro(null);
-    setScanMessage(null);
-    setScanNotice(null);
-    setLocationSplash(null);
-    clearError();
+  /** Kembali ke pilihan GPS atau QR setelah sesi lama selesai dan cache sesi aktif sudah dilepas. */
+  async function startNewVisit(): Promise<void> {
+    if (newSessionPending.current || (visit?.status === "aktif" && lifecycle.busy)) return;
+    newSessionPending.current = true;
+    try {
+      if (visit?.status === "aktif" && !await lifecycle.finish()) return;
+      await visitState.endVisit();
+      stopEyesFreeNarration();
+      session.reset();
+      geofence.simulate(null);
+      setScreen({ name: "map" });
+      setRequestedPanel(null);
+      setRecommendedCode(null);
+      setClosedAcknowledged(false);
+      setMapDestination("pois");
+      setDemoOffsetMs(0);
+      setPlanError(null);
+      setRouteToast(false);
+      setQrZoneIntro(null);
+      setScanState("scanning");
+      setScanMessage(null);
+      setScanNotice(null);
+      setLocationSplash(null);
+      clearError();
+    } catch (cause: unknown) {
+      console.error("gea_new_visit_failed", { visitId: visit?.id_sesi, error: readableError(cause) });
+    } finally { newSessionPending.current = false; }
   }
 
   function closeLocationSplash(): void {
@@ -494,23 +526,23 @@ function Home(): ReactElement {
   }
   if (busy === "location" && locationSplash !== null) {
     return (
-      <>
+      <ScreenWithSettings>
         <StatusBar style="dark" />
         <LocationCheckingSplash />
-      </>
+      </ScreenWithSettings>
     );
   }
   if (locationSplash === "ok") {
     return (
-      <>
+      <ScreenWithSettings>
         <StatusBar style="light" />
         <LocationSuccessSplash onContinue={closeLocationSplash} />
-      </>
+      </ScreenWithSettings>
     );
   }
   if (locationSplash === "fail") {
     return (
-      <>
+      <ScreenWithSettings>
         <StatusBar style="light" />
         <LocationFailedSplash
           message={operationError !== null
@@ -532,12 +564,12 @@ function Home(): ReactElement {
             setScreen({ name: "scan" });
           }}
         />
-      </>
+      </ScreenWithSettings>
     );
   }
   if (onboarding.state === "show") {
     return (
-      <>
+      <ScreenWithSettings>
         <StatusBar style="dark" />
         <OnboardingScreen
           checkingLocation={busy === "location"}
@@ -550,13 +582,13 @@ function Home(): ReactElement {
             void session.checkLocation();
           }}
         />
-      </>
+      </ScreenWithSettings>
     );
   }
   // Setelah onboarding: preferensi (usia → waktu → minat), baru masuk peta.
   if (preferences.state === "show" && !visitEnded) {
     return (
-      <>
+      <ScreenWithSettings>
         <StatusBar style="light" />
         <PreferencesScreen
           value={preferences.draft}
@@ -569,33 +601,28 @@ function Home(): ReactElement {
           error={operationError}
           onDismissError={clearError}
         />
-      </>
+      </ScreenWithSettings>
     );
   }
 
-  function startNewVisit(): void {
-    startNewSession();
-    setScanState("scanning");
-    setScreen(storiesMockEnabled ? { name: "scan" } : { name: "map" });
-    if (!storiesMockEnabled) void session.checkLocation();
-  }
+  const onNewVisit = (): void => { void startNewVisit(); };
 
   const visitSheet: ReactElement | null = closingAtMs !== null && visit !== null ? <VisitSheet key={`${panel}:${endsAtMs}`}
         panel={panel} closingAtMs={closingAtMs} options={options} suggestion={suggestion}
         busy={lifecycle.busy} error={lifecycle.error}
         onDismiss={(): void => { void dismissVisitPanel(); }}
         onChooseExtension={(): void => { setRequestedPanel("extend"); }}
-        onExtend={(minutes: number): void => { void extendVisit(minutes); }}
+        onExtend={(minutes: number): void => { void adjustVisitTime(minutes); }}
         onSuggest={(): void => { if (suggestion !== null) setRecommendedCode(suggestion.poi.code); void dismissVisitPanel(); }}
         onFinish={(): void => { void finishVisit(); }}
         onExitDirections={(): void => { setMapDestination("exit"); setClosedAcknowledged(visitEnded); setScreen({ name: "map" }); void dismissVisitPanel(); }}
         onSummary={(): void => { setClosedAcknowledged(true); setScreen({ name: "summary" }); }}
-        onStartNewVisit={museumAccessAt(clock.nowMs) === "open" ? startNewVisit : null}
+        onStartNewVisit={museumAccessAt(clock.nowMs) === "open" ? onNewVisit : null}
         onResume={resumeVisit} /> : null;
 
   if (screen.name === "story" && visit !== null && !visitEnded) {
     return (
-      <>
+      <ScreenWithSettings>
         <StatusBar style="dark" />
         <StoryFlow
           key={`${screen.poiId}:${screen.token ?? ""}`}
@@ -605,6 +632,7 @@ function Home(): ReactElement {
           initialToken={screen.token}
           gpsFix={geofence.currentFix}
           readGpsFix={geofence.readFix}
+          onOpenLocationSettings={(): Promise<void> => Linking.openSettings()}
           progressOf={progressOf}
           onProgress={visitState.update}
           onAnswer={visitState.recordAnswer}
@@ -621,13 +649,13 @@ function Home(): ReactElement {
           }}
         />
         {(panel === "closing_soon" || panel === "closing_prepare" || panel === "paused") && visitSheet}
-      </>
+      </ScreenWithSettings>
     );
   }
 
   if (screen.name === "scan" && !visitEnded) {
     return (
-      <>
+      <ScreenWithSettings>
         <StatusBar style="light" />
         <ScanQrScreen
           state={scanState}
@@ -639,39 +667,39 @@ function Home(): ReactElement {
           dummies={mapDummies}
         />
         {(panel === "closing_soon" || panel === "closing_prepare" || panel === "paused") && visitSheet}
-      </>
+      </ScreenWithSettings>
     );
   }
 
   if (screen.name === "summary") {
     return (
-      <>
+      <ScreenWithSettings>
         <StatusBar style="dark" />
         <WellDoneScreen
           summary={adventure}
           onShare={(): void => setScreen({ name: "share" })}
           onHome={(): void => setScreen({ name: "map" })}
-          onNewSession={visitEnded ? startNewSession : undefined}
+          onNewSession={visitEnded && museumAccessAt(clock.nowMs) === "open" ? onNewVisit : undefined}
         />
-      </>
+      </ScreenWithSettings>
     );
   }
 
   if (screen.name === "share") {
     return (
-      <>
+      <ScreenWithSettings>
         <StatusBar style="dark" />
         <ShareResultScreen
           summary={adventure}
           onBack={(): void => setScreen({ name: "summary" })}
         />
-      </>
+      </ScreenWithSettings>
     );
   }
 
   if (screen.name === "progress") {
     return (
-      <>
+      <ScreenWithSettings>
         <StatusBar style="light" />
         <ProgressScreen
           earned={badges}
@@ -680,7 +708,7 @@ function Home(): ReactElement {
           onBack={(): void => setScreen({ name: "map" })}
           onEndVisit={(): void => { setRequestedPanel("finish"); setScreen({ name: "map" }); }}
         />
-      </>
+      </ScreenWithSettings>
     );
   }
 
@@ -752,6 +780,7 @@ function Home(): ReactElement {
         }}
         onCheckLocation={(): void => {
           if (visit === null) void session.checkLocation();
+          else if (geofence.status === "permission_blocked") void runOperation("connection", (): Promise<void> => Linking.openSettings());
           else void runOperation("connection", geofence.refresh);
         }}
         onRetry={(): void => {
@@ -767,7 +796,7 @@ function Home(): ReactElement {
           }
         }}
         onOpenSummary={(): void => { if (visitEnded) setScreen({ name: "summary" }); else setRequestedPanel("finish"); }}
-        onNewSession={visitEnded ? startNewSession : undefined}
+        onNewSession={visitEnded && museumAccessAt(clock.nowMs) === "open" ? onNewVisit : undefined}
         onOpenBadges={(): void => setScreen({ name: "progress" })}
         onOpenPoi={(poiId: string): void => setScreen({ name: "story", poiId, token: null })}
         userFix={geofence.fix}
@@ -788,7 +817,9 @@ export default function App(): ReactElement {
     <SafeAreaProvider>
       <GeaFontsProvider>
         <LanguageSettingsProvider>
-          <Home />
+          <View style={{ flex: 1 }}>
+            <Home />
+          </View>
         </LanguageSettingsProvider>
       </GeaFontsProvider>
     </SafeAreaProvider>

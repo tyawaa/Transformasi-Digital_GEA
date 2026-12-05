@@ -1,11 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, type ReactElement, type ReactNode, useContext, useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { colors, shadows } from "../../design/tokens";
 import { GeaText } from "../../design/typography";
 import type { Language } from "../../domain/contracts";
 import { stopEyesFreeNarration } from "../eyesfree/engine";
+import { type ExploreMode, readExploreMode, saveExploreMode } from "../eyesfree/mode";
 
 const storageKey = "gea.language.v1";
 const options = [
@@ -22,16 +24,23 @@ type LanguageSettings = {
   readonly select: (value: Language) => void;
 };
 type ModeSettings = {
-  readonly enabled: boolean;
+  readonly mode: ExploreMode | null;
   readonly loaded: boolean;
-  readonly description: string;
-  readonly select: (enabled: boolean) => void;
+  readonly error: string | null;
+  readonly select: (mode: ExploreMode) => void;
 };
 const LanguageContext = createContext<LanguageSettings | null>(null);
+const ExploreModeContext = createContext<ModeSettings | null>(null);
 
 export function useLanguage(): LanguageSettings {
   const settings: LanguageSettings | null = useContext(LanguageContext);
   if (settings === null) throw new Error("useLanguage harus dipakai di dalam LanguageSettingsProvider.");
+  return settings;
+}
+
+export function useExploreMode(): ModeSettings {
+  const settings: ModeSettings | null = useContext(ExploreModeContext);
+  if (settings === null) throw new Error("useExploreMode harus dipakai di dalam LanguageSettingsProvider.");
   return settings;
 }
 
@@ -40,6 +49,10 @@ export function LanguageSettingsProvider({ children }: { readonly children: Reac
   const [loaded, setLoaded] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<ExploreMode | null>(null);
+  const [modeLoaded, setModeLoaded] = useState<boolean>(false);
+  const [modeSaving, setModeSaving] = useState<boolean>(false);
+  const [modeError, setModeError] = useState<string | null>(null);
 
   useEffect(() => {
     let active: boolean = true;
@@ -57,6 +70,17 @@ export function LanguageSettingsProvider({ children }: { readonly children: Reac
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    let active: boolean = true;
+    void readExploreMode().then((stored: ExploreMode | null): void => {
+      if (active) setMode(stored);
+    }).catch((cause: unknown): void => {
+      console.error("gea_explore_mode_load_failed", { error: cause instanceof Error ? cause.message : String(cause) });
+      if (active) setModeError("Pilihan mode belum dapat dimuat. Pilih mode lagi.");
+    }).finally((): void => { if (active) setModeLoaded(true); });
+    return (): void => { active = false; };
+  }, []);
+
   function select(value: Language): void {
     if (!loaded || saving) return;
     setSaving(true);
@@ -70,10 +94,22 @@ export function LanguageSettingsProvider({ children }: { readonly children: Reac
     }).finally((): void => setSaving(false));
   }
 
+  function selectMode(value: ExploreMode): void {
+    if (!modeLoaded || modeSaving || value === mode) return;
+    setModeSaving(true);
+    setModeError(null);
+    void saveExploreMode(value).then((): void => { setMode(value); }).catch((cause: unknown): void => {
+      console.error("gea_explore_mode_save_failed", { mode: value, error: cause instanceof Error ? cause.message : String(cause) });
+      setModeError("Pilihan mode belum tersimpan. Coba pilih lagi.");
+    }).finally((): void => { setModeSaving(false); });
+  }
+
   const t = (id: string, en: string): string => language === "en" ? en : id;
   return (
     <LanguageContext.Provider value={{ language, t, loaded, saving, error, select }}>
-      {children}
+      <ExploreModeContext.Provider value={{ mode, loaded: modeLoaded && !modeSaving, error: modeError, select: selectMode }}>
+        {children}
+      </ExploreModeContext.Provider>
     </LanguageContext.Provider>
   );
 }
@@ -94,10 +130,29 @@ export function LanguageButton({ expanded, onPress }: {
   );
 }
 
-export function SettingsPanel({ eyesFree }: {
-  readonly eyesFree: ModeSettings;
-}): ReactElement {
+export function SettingsControl(): ReactElement {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState<boolean>(false);
+  const insets = useSafeAreaInsets();
+  const top: number = insets.top + 8;
+  const right: number = insets.right + 12;
+  const close = (): void => setOpen(false);
+  return <>
+    <View style={[styles.control, { top, right }]}>
+      <LanguageButton expanded={open} onPress={(): void => setOpen(true)} />
+    </View>
+    <Modal visible={open} transparent statusBarTranslucent onRequestClose={close}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("Tutup pengaturan", "Close settings")}
+        style={styles.backdrop} onPress={close} />
+      <View style={[styles.popover, { top: top + 52, right }]}><SettingsPanel /></View>
+      <View style={[styles.control, { top, right }]}><LanguageButton expanded onPress={close} /></View>
+    </Modal>
+  </>;
+}
+
+export function SettingsPanel(): ReactElement {
   const { language, loaded, saving, error, select, t } = useLanguage();
+  const mode = useExploreMode();
   return (
     <View style={styles.panel} accessibilityViewIsModal>
       <View accessibilityRole="radiogroup" accessibilityLabel={t("Pilih bahasa", "Choose language")} style={styles.group}>
@@ -110,10 +165,16 @@ export function SettingsPanel({ eyesFree }: {
       <View accessibilityRole="radiogroup" accessibilityLabel={t("Pilih mode", "Choose mode")} style={styles.group}>
         <GeaText variant="bold16" color={colors.primary[900]} style={styles.heading}>{t("Pilih mode", "Choose mode")}</GeaText>
         <View style={styles.divider} />
-        <SettingsOption label={t("Mode normal", "Normal mode")} selected={!eyesFree.enabled} disabled={!eyesFree.loaded} onPress={(): void => eyesFree.select(false)} />
-        <SettingsOption label={t("Mode tanpa layar", "Eyes free mode")} selected={eyesFree.enabled} disabled={!eyesFree.loaded} onPress={(): void => eyesFree.select(true)} />
+        <SettingsOption label={t("Mode normal", "Normal mode")} selected={mode.mode !== "tanpa-layar"} disabled={!mode.loaded} onPress={(): void => mode.select("biasa")} />
+        <SettingsOption label={t("Mode tanpa layar", "Eyes free mode")} selected={mode.mode === "tanpa-layar"} disabled={!mode.loaded} onPress={(): void => mode.select("tanpa-layar")} />
       </View>
-      <GeaText variant="caption12" color={colors.primary[900]} style={styles.modeDescription}>{eyesFree.description}</GeaText>
+      <GeaText variant="caption12" color={colors.primary[900]} style={styles.modeDescription}>
+        {mode.mode === "tanpa-layar" ? t("Cerita diputar otomatis saat tiba di koleksi.", "Stories play automatically as you reach collections.")
+          : t("Jelajahi peta dan buka cerita secara manual.", "Explore the map and open stories manually.")}
+      </GeaText>
+      {mode.error !== null && <GeaText variant="body14" color={colors.danger[100]} accessibilityRole="alert">
+        {t(mode.error, "Exploration mode could not be read or saved. Select it again.")}
+      </GeaText>}
       {error !== null && <GeaText variant="body14" color={colors.danger[100]} accessibilityRole="alert">
         {t(error, "Language preference could not be read or saved. Select your language again.")}
       </GeaText>}
@@ -137,6 +198,9 @@ function SettingsOption({ label, selected, disabled, onPress }: {
 }
 
 const styles = StyleSheet.create({
+  control: { position: "absolute", zIndex: 30 },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(31,26,22,0.24)" },
+  popover: { position: "absolute", maxWidth: "90%" },
   panel: { width: 246, maxWidth: "100%", gap: 8, borderRadius: 16, borderWidth: 1.5, borderColor: colors.primary[900], paddingHorizontal: 7, paddingVertical: 10, backgroundColor: colors.secondaryYellow[0], boxShadow: shadows.drop },
   group: { gap: 4 },
   modeDescription: { paddingHorizontal: 4, lineHeight: 16 },

@@ -3,7 +3,7 @@ import { Image } from "expo-image";
 import { Asset } from "expo-asset";
 import * as Sharing from "expo-sharing";
 import { type ReactElement, useRef, useState } from "react";
-import { Linking, Platform, Pressable, Share, StyleSheet, View } from "react-native";
+import { Linking, Platform, Pressable, Share, StyleSheet, View, type ViewInstance } from "react-native";
 import { captureRef } from "react-native-view-shot";
 import { colors, componentColors, shadows, spacing } from "../../../design/tokens";
 import { GeaText } from "../../../design/typography";
@@ -289,7 +289,7 @@ export function ShareResultScreen(
   const { language, t } = useLanguage();
   const percent: number = summary.poisTotal === 0 ? 0 : Math.round((summary.poisDone / summary.poisTotal) * 100);
   const badge: string = localizeCopy(summary.badgeName ?? "Penjelajah Bumi", language);
-  const cardRef = useRef<View>(null);
+  const cardRef = useRef<ViewInstance>(null);
   const [sharing, setSharing] = useState<boolean>(false);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
 

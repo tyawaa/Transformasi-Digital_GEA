@@ -11,7 +11,7 @@ import { poiStoryPhoto } from "../../data/poiMedia";
 import photoHunt from "../../../assets/daftar_pencarian/photo-hunt/catalog.json";
 import { FrameStage, useFrameBleed } from "../stories/hifi/parts";
 import { closingTimeLabel, type VisitPrompt, type VisitSuggestion } from "./lifecycle";
-import { useLanguage } from "../preferences/LanguageSettings";
+import { SettingsControl, useLanguage } from "../preferences/LanguageSettings";
 import { localizedPoiName, localizedSuggestionReason } from "../../data/localizedCopy";
 
 export type VisitPanel = VisitPrompt | "finish" | "extend" | "closed" | "finished" | "paused";
@@ -44,7 +44,7 @@ function sheetCopy(panel: VisitPanel, closingAtMs: number, t: (id: string, en: s
     time_up: { title: t("Waktu rencanamu selesai", "Your planned time is up"), description: t("Masih ingin melanjutkan perjalanan? Kamu bisa menambah waktu selama museum masih buka.", "Want to continue? You can add time while the museum is still open.") },
     route_done: { title: t("Rute pilihanmu sudah selesai!", "You completed your route!"), description: t("Masih punya waktu? Ada koleksi lain yang bisa kamu jelajahi sebelum mengakhiri kunjungan.", "Still have time? Explore another collection before finishing your visit.") },
     finish: { title: t("Selesaikan perjalanan?", "Finish your visit?"), description: t("Progres dan poin yang sudah tercatat tetap tersimpan. Kunjungan yang sudah selesai tidak dapat dilanjutkan kembali.", "Your recorded progress and points are saved. A finished visit cannot be resumed.") },
-    extend: { title: t("Mau tambah berapa lama?", "How much time would you like to add?"), description: t(`Tambahan waktu melanjutkan rencana kunjunganmu. Museum tutup pukul ${closing} WIB; 5 menit terakhir disisihkan untuk bersiap keluar.`, `Extra time extends your current plan. The museum closes at ${closing} WIB; the final five minutes are reserved for leaving.`) },
+    extend: { title: t("Atur waktu kunjungan", "Adjust visit time"), description: t(`Tambah atau kurangi waktu yang tersisa. Rekomendasi rute menyesuaikan durasi baru. Museum tutup pukul ${closing} WIB.`, `Add or reduce your remaining time. Recommendations update to fit your new duration. The museum closes at ${closing} WIB.`) },
     closed: { title: t("Museum sudah tutup", "The museum is closed"), description: t("Kunjunganmu hari ini telah selesai. Terima kasih sudah menjelajah bersama GEA! Progres yang sudah tercatat tetap tersimpan.", "Your visit has ended for today. Thank you for exploring with GEA! Your recorded progress is saved.") },
     finished: { title: t("Perjalananmu sudah selesai", "Your visit is complete"), description: t("Terima kasih sudah menjelajah bersama GEA! Kamu bisa membuka kembali ringkasan, progres, dan poin kunjungan ini.", "Thank you for exploring with GEA! You can revisit this visit's summary, progress, and points.") },
     paused: { title: t("Sudah siap untuk melanjutkan perjalanan?", "Ready to continue your visit?"), description: t("Hitung mundur rencana kunjunganmu akan jalan lagi begitu kamu lanjut menjelajah.", "Your visit countdown will resume once you keep exploring.") },
@@ -66,7 +66,7 @@ export function VisitSheet(props: Props): ReactElement | null {
   const canSuggest: boolean = props.suggestion !== null && (props.panel === "finish" || props.panel === "route_done");
   const showExtension: boolean = props.options.length > 0 && ["time_soon", "time_up", "route_done", "finish"].includes(props.panel);
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={completed ? props.onSummary : paused ? props.onResume : props.onDismiss}>
+    <Modal visible transparent statusBarTranslucent animationType="slide" onRequestClose={completed ? props.onSummary : paused ? props.onResume : props.onDismiss}>
       <FrameStage background="rgba(31,26,22,0.42)">
         {!blockDismiss && <Pressable accessibilityRole="button" accessibilityLabel={t("Tutup pemberitahuan kunjungan", "Close visit notification")}
           style={StyleSheet.absoluteFill} onPress={props.busy ? undefined : props.onDismiss} />}
@@ -80,12 +80,13 @@ export function VisitSheet(props: Props): ReactElement | null {
             {canSuggest && props.suggestion !== null && <SuggestionCard suggestion={props.suggestion} />}
             {props.panel === "extend" && <View style={styles.options}>
               {props.options.map((minutes: number): ReactElement => <Pressable key={minutes} accessibilityRole="radio"
-                accessibilityLabel={t(`Tambah ${minutes} menit`, `Add ${minutes} minutes`)} accessibilityState={{ checked: selectedMinutes === minutes, disabled: props.busy }}
+                accessibilityLabel={minutes > 0 ? t(`Tambah ${minutes} menit`, `Add ${minutes} minutes`) : t(`Kurangi ${-minutes} menit`, `Reduce by ${-minutes} minutes`)}
+                accessibilityState={{ checked: selectedMinutes === minutes, disabled: props.busy }}
                 disabled={props.busy} onPress={(): void => setSelectedMinutes(minutes)}
                 style={[styles.option, selectedMinutes === minutes && styles.selected]}>
-                <GeaText variant="bold16" color={colors.primary[900]}>+{minutes} {t("menit", "min")}</GeaText>
+                <GeaText variant="bold16" color={colors.primary[900]}>{minutes > 0 ? `+${minutes}` : `−${-minutes}`} {t("menit", "min")}</GeaText>
               </Pressable>)}
-              {props.options.length === 0 && <GeaText variant="body14" color={colors.primary[800]}>{t("Waktu tambahan sudah tidak tersedia. Museum akan segera tutup.", "No extra time is available. The museum is closing soon.")}</GeaText>}
+              {props.options.length === 0 && <GeaText variant="body14" color={colors.primary[800]}>{t("Durasi tidak dapat diubah dengan waktu yang tersisa.", "There is not enough time left to adjust the duration.")}</GeaText>}
             </View>}
             {props.error !== null && <GeaText variant="body14" color={colors.tertiary[300]} accessibilityRole="alert">{props.error}</GeaText>}
             <View style={styles.actions}>
@@ -103,7 +104,7 @@ export function VisitSheet(props: Props): ReactElement | null {
                     onPress={(): void => { if (selectedMinutes !== null) props.onExtend(selectedMinutes); }} />
                 </> : <>
                   {canSuggest && <Button label={t("Lanjut jelajah", "Keep exploring")} tone="primary" appearance="fill" disabled={props.busy} onPress={props.onSuggest} />}
-                  {showExtension && <Button label={t("Tambah waktu", "Add time")} tone="primary" appearance="fill" disabled={props.busy} onPress={props.onChooseExtension} />}
+                  {showExtension && <Button label={t("Atur waktu", "Adjust time")} tone="primary" appearance="fill" disabled={props.busy} onPress={props.onChooseExtension} />}
                   {props.panel === "closing_soon" || props.panel === "time_soon" ?
                     <Button label={props.panel === "closing_soon" ? t("Mengerti", "Got it") : t("Tetap sesuai rencana", "Keep my plan")} tone="secondary" appearance="outline" onPress={props.onDismiss} />
                     : <Button label={props.busy ? t("Menyimpan…", "Saving…") : t("Selesaikan kunjungan", "Finish visit")} tone="secondary" appearance="fill" disabled={props.busy} onPress={props.onFinish} />}
@@ -114,6 +115,7 @@ export function VisitSheet(props: Props): ReactElement | null {
           </ScrollView>
         </View>
       </FrameStage>
+      <SettingsControl />
     </Modal>
   );
 }

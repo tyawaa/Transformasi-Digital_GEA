@@ -1,5 +1,5 @@
 import { type ReactElement, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, BackHandler, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import { Toast } from "../../design/Toast";
 import { AnimatedNotification } from "../../design/AnimatedNotification";
@@ -17,7 +17,8 @@ import { useHeading } from "../../hooks/useHeading";
 import { estimatePlanBearing, type HeadingAnchor } from "../../domain/heading";
 import type { Route } from "../preferences/recommend";
 import { formatCountdown } from "../preferences/visitTiming";
-import { LanguageButton, SettingsPanel, useLanguage } from "../preferences/LanguageSettings";
+import { FramedSettingsControl } from "../preferences/FramedSettingsControl";
+import { SettingsControl, useExploreMode, useLanguage } from "../preferences/LanguageSettings";
 import { FRAME_H, FrameStage, useFrameBleed } from "../stories/hifi/parts";
 import { ENTRANCE, PLAN_PINS, PREVIEW_COLLAPSED_HEIGHT, locateOnPlan, routeLegs, walkingPath, type LocationAnchor, type PlanPin, type PlanPoint, type RouteLeg } from "./navigation";
 import { PlanViewport } from "./PlanViewport";
@@ -102,6 +103,7 @@ const comingSoonImage: number = require("../../../assets/design/poi-coming-soon.
 /** Pemilihan pin tidak memberi akses cerita; Buka cerita memulai verifikasi GPS. */
 export function MapScreen(props: Props): ReactElement {
   const { language, t } = useLanguage();
+  const exploreMode = useExploreMode();
   const orientation = useHeading();
   const { bleed, span } = useFrameBleed();
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
@@ -112,22 +114,6 @@ export function MapScreen(props: Props): ReactElement {
   // Lipat kartu info supaya pengunjung bisa pilih lihat peta penuh tanpa perlu menggulir kartu.
   const [previewCollapsed, setPreviewCollapsed] = useState<boolean>(false);
   const [eyesFreeToast, setEyesFreeToast] = useState<boolean>(false);
-  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
-  useEffect(() => {
-    if (!settingsOpen) return;
-    if (Platform.OS === "web") {
-      const handleKey = (event: KeyboardEvent): void => {
-        if (event.key === "Escape") setSettingsOpen(false);
-      };
-      document.addEventListener("keydown", handleKey);
-      return () => document.removeEventListener("keydown", handleKey);
-    }
-    const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      setSettingsOpen(false);
-      return true;
-    });
-    return () => back.remove();
-  }, [settingsOpen]);
   const anchors: readonly LocationAnchor[] = useMemo((): readonly LocationAnchor[] => props.pois.map((poi: MapPoi): LocationAnchor => ({
     code: poi.museum.code, latitude: poi.museum.latitude, longitude: poi.museum.longitude,
   })), [props.pois]);
@@ -165,6 +151,8 @@ export function MapScreen(props: Props): ReactElement {
     visitId: props.hasVisit && !props.visitEnded && props.destination === "pois" ? props.visitId : null,
     stops: props.visitEnded || props.destination === "exit" ? [] : eyesFreeStops, targets: eyesFreeTargets, fix: props.userFix,
   });
+  const eyesFreeReady: boolean = eyesFree.enabled && props.userFix !== null && !props.gpsWeak;
+  useEffect((): void => { setEyesFreeToast(eyesFreeReady || eyesFree.error !== null); }, [eyesFreeReady, eyesFree.error]);
   const legs: readonly RouteLeg[] = useMemo((): readonly RouteLeg[] => props.destination === "exit"
     ? location === null ? [] : [{ code: "EXIT", points: walkingPath(location, ENTRANCE) }]
     : routeLegs(location ?? ENTRANCE, destinationCodes), [location, destinationCodes, props.destination]);
@@ -202,7 +190,7 @@ export function MapScreen(props: Props): ReactElement {
 
   function stopNavigation(): void {
     setNavigationStopped(true);
-    if (eyesFree.selectedMode === "tanpa-layar") eyesFree.toggle();
+    if (exploreMode.mode === "tanpa-layar") exploreMode.select("biasa");
     setEyesFreeToast(false);
   }
 
@@ -212,11 +200,13 @@ export function MapScreen(props: Props): ReactElement {
 
   const signal: string = props.gpsStatus === "simulated" ? t(`Mode uji lokasi${props.gpsWeak ? " · GPS belum akurat" : ""}`, `Location test mode${props.gpsWeak ? " · Low GPS accuracy" : ""}`)
     : props.checkingLocation ? t("Mencari lokasimu…", "Finding your location…")
+    : props.gpsStatus === "permission_blocked" ? t("Buka pengaturan izin lokasi", "Open location permission settings")
     : props.gpsStatus === "no_permission" ? t("Izinkan lokasi untuk mengikuti posisimu", "Allow location access to follow your position")
     : props.gpsError !== null ? t("Lokasi belum tersedia · pindai QR bila perlu", "Location unavailable · scan QR if needed")
     : props.gpsWeak ? t("GPS belum akurat · pindai QR bila perlu", "Weak GPS accuracy · scan QR if needed")
     : location !== null && props.userFix !== null ? t(`Akurasi GPS ± ${Math.round(props.userFix.accuracyMeters)} meter`, `GPS accuracy ±${Math.round(props.userFix.accuracyMeters)} m`)
     : props.hasVisit && props.userFix !== null ? t("Posisi di luar jangkauan denah", "Location outside the map area")
+    : props.hasVisit && exploreMode.mode === "tanpa-layar" ? t("Mode tanpa layar menunggu GPS…", "Eyes free mode is waiting for GPS…")
     : props.hasVisit ? t("Menunggu lokasi GPS…", "Waiting for GPS…") : t("Aktifkan lokasi untuk mulai menjelajah", "Enable location to start exploring");
 
   return (
@@ -245,8 +235,8 @@ export function MapScreen(props: Props): ReactElement {
       </View>
       {props.visitTimeLabel !== null && <View style={styles.visitTime} accessibilityLiveRegion="polite">
         <GeaText variant="caption12" color={colors.primary[900]} style={styles.flex}>{props.visitTimeLabel}</GeaText>
-        {props.onExtendTime !== null && <Pressable accessibilityRole="button" accessibilityLabel={t("Tambah waktu kunjungan", "Extend your visit")}
-          onPress={props.onExtendTime}><GeaText variant="body14" color={colors.primary[900]}>{t("Tambah waktu", "Add time")}</GeaText></Pressable>}
+        {props.onExtendTime !== null && <Pressable accessibilityRole="button" accessibilityLabel={t("Atur waktu kunjungan", "Adjust visit time")}
+          onPress={props.onExtendTime}><GeaText variant="body14" color={colors.primary[900]}>{t("Atur waktu", "Adjust time")}</GeaText></Pressable>}
         {/* Lanjutkan dilakukan lewat sheet "Dijeda" (lihat VisitSheet), bukan di sini: pengunjung tidak bisa diam-diam menutupnya. */}
         {!props.paused && props.onPause !== null && (
           <Pressable accessibilityRole="button" accessibilityLabel={t("Istirahat dulu, jeda hitung mundur kunjungan", "Pause your visit, pausing the countdown")} onPress={props.onPause}>
@@ -255,7 +245,7 @@ export function MapScreen(props: Props): ReactElement {
         )}
       </View>}
       {props.hasVisit && <View style={styles.signal}>
-        <Pressable accessibilityRole="button" accessibilityLabel={t(`${signal}. Periksa lokasi`, `${signal}. Check location`)}
+        <Pressable accessibilityRole="button" accessibilityLabel={props.gpsStatus === "permission_blocked" ? signal : t(`${signal}. Periksa lokasi`, `${signal}. Check location`)}
           onPress={props.onCheckLocation} disabled={props.checkingLocation} style={styles.signalContent}>
           <GeaText variant="caption12" color={colors.primary[800]} numberOfLines={1}>{signal}</GeaText>
         </Pressable>
@@ -341,7 +331,7 @@ export function MapScreen(props: Props): ReactElement {
         </View>}
       </View>
       </View>
-      <Modal visible={routeOpen} transparent animationType="slide" onRequestClose={(): void => setRouteOpen(false)}>
+      <Modal visible={routeOpen} transparent statusBarTranslucent animationType="slide" onRequestClose={(): void => setRouteOpen(false)}>
         <FrameStage background="rgba(31, 26, 22, 0.45)">
           <Pressable accessibilityRole="button" accessibilityLabel={t("Tutup daftar rute", "Close route list")} style={StyleSheet.absoluteFill} onPress={(): void => setRouteOpen(false)} />
           <View style={styles.routeSheet}>
@@ -375,13 +365,18 @@ export function MapScreen(props: Props): ReactElement {
               <GeaText variant="body14" color={colors.primary[800]}>{t("Ikuti rute rekomendasi ›", "Follow recommended route ›")}</GeaText>
             </Pressable>}
             {timeExpired && props.onOpenSummary !== undefined && <MapButton label={t("Lihat ringkasan", "View summary")} onPress={props.onOpenSummary} />}
-            {props.gpsError !== null && <GeaText variant="caption12" color={colors.tertiary[200]}>{props.gpsError}</GeaText>}
+            {props.gpsError !== null && <GeaText variant="caption12" color={colors.tertiary[200]}>
+              {t(props.gpsError, props.gpsStatus === "no_permission" || props.gpsStatus === "permission_blocked" ? "Enable location access in Settings, then try again." : "Location is unavailable. Check location access or scan the collection QR code.")}
+            </GeaText>}
           </View>
         </FrameStage>
+        <SettingsControl />
       </Modal>
       <AnimatedNotification style={styles.toast}>
-        {eyesFreeToast && eyesFree.enabled ? (
-          <Toast tone="success" title={t("Mode tanpa layar aktif", "Eyes free mode enabled")} description={eyesFreeNote(eyesFree.background, language)}
+        {eyesFreeToast && (eyesFreeReady || eyesFree.error !== null) ? (
+          <Toast tone={eyesFree.error === null ? "success" : "danger"}
+            title={eyesFree.error === null ? t("Mode tanpa layar aktif", "Eyes free mode enabled") : t("Mode tanpa layar belum aktif", "Eyes free mode is unavailable")}
+            description={eyesFree.error === null ? eyesFreeNote(eyesFree.background, language) : t(eyesFree.error, "Eyes free guidance could not start.")}
             countdown={{ id: "eyes-free", durationMs: 5000 }} onClose={(): void => setEyesFreeToast(false)} />
         ) : null}
       </AnimatedNotification>
@@ -396,7 +391,7 @@ export function MapScreen(props: Props): ReactElement {
           />
         ) : null}
       </AnimatedNotification>
-      <Modal visible={searchOpen} animationType="slide" onRequestClose={(): void => setSearchOpen(false)}>
+      <Modal visible={searchOpen} statusBarTranslucent animationType="slide" onRequestClose={(): void => setSearchOpen(false)}>
         <SearchPanel pois={searchPois} onClose={(): void => setSearchOpen(false)}
           onPick={(code: string): void => { choosePoi(code); setSearchOpen(false); }} />
       </Modal>
@@ -430,26 +425,7 @@ export function MapScreen(props: Props): ReactElement {
           ))}</ScrollView>
         </View>
       )}
-      {settingsOpen && <>
-        <Pressable accessibilityRole="button" accessibilityLabel={t("Tutup pengaturan", "Close settings")}
-          style={styles.settingsBackdrop} onPress={(): void => setSettingsOpen(false)} />
-        <View style={styles.settingsPanel}>
-          <SettingsPanel eyesFree={{ enabled: eyesFree.selectedMode === "tanpa-layar", loaded: eyesFree.loaded,
-            description: eyesFree.error !== null ? t(eyesFree.error, "Could not activate this mode. Select the mode again.")
-              : !props.hasVisit || props.visitEnded ? t("Pilihan mode tersimpan untuk kunjungan berikutnya.", "Your mode preference is saved for your next visit.")
-              : props.destination === "exit" ? t("Mode tanpa layar dijeda selama menuju pintu keluar.", "Eyes free guidance is paused while heading to the exit.")
-              : eyesFree.selectedMode === "tanpa-layar" ? eyesFreeNote(eyesFree.background, language)
-              : t("Jelajahi peta dan buka cerita secara manual.", "Explore the map and open stories manually."),
-            select: (enabled: boolean): void => {
-            if (enabled === (eyesFree.selectedMode === "tanpa-layar")) return;
-            eyesFree.toggle();
-            setEyesFreeToast(enabled && props.hasVisit && !props.visitEnded && props.destination === "pois");
-          } }} />
-        </View>
-      </>}
-      <View style={styles.languageControl}>
-        <LanguageButton expanded={settingsOpen} onPress={(): void => setSettingsOpen(!settingsOpen)} />
-      </View>
+      <FramedSettingsControl position={{ left: 72, top: 127 }} />
     </FrameStage>
   );
 }
@@ -492,9 +468,6 @@ const styles = StyleSheet.create({
   searchButton: { position: "absolute", left: 16, top: 127, width: 44, height: 44 },
   badgeButton: { position: "absolute", left: 254, top: 127, width: 124, height: 44, justifyContent: "center", paddingLeft: 44 },
   badgeLabel: { fontSize: 14 },
-  settingsBackdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 20 },
-  settingsPanel: { position: "absolute", left: 72, top: 178, zIndex: 21 },
-  languageControl: { position: "absolute", left: 72, top: 127, zIndex: 22 },
   signal: { position: "absolute", left: 16, top: 446, maxWidth: 300, height: 30, borderRadius: 20, paddingHorizontal: 12, backgroundColor: colors.secondaryYellow[0] },
   signalContent: { flex: 1, justifyContent: "center" },
   // overflow:hidden (sudut membulat) juga memotong boxShadow, jadi bayangan dipisah ke pembungkus luar.

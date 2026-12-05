@@ -5,7 +5,7 @@ import { AppState } from "react-native";
 import { z } from "zod";
 import type { Visit, VisitStatus } from "../../domain/contracts";
 import { type GeaApi, readableError } from "../../services/api";
-import { extendedDeadline } from "./lifecycle";
+import { adjustedDeadline } from "./lifecycle";
 import { museumClosingAt } from "../preferences/visitTiming";
 
 type Props = {
@@ -21,7 +21,7 @@ type VisitLifecycle = {
   readonly error: string | null;
   readonly dismissed: readonly string[] | null;
   readonly dismiss: (key: string) => Promise<void>;
-  readonly extend: (minutes: number, endsAtMs: number, closingAtMs: number) => Promise<boolean>;
+  readonly adjustTime: (minutes: number, endsAtMs: number, closingAtMs: number) => Promise<boolean>;
   readonly finish: () => Promise<boolean>;
   readonly refresh: () => Promise<void>;
 };
@@ -83,13 +83,13 @@ export function useVisitLifecycle({ api, source, visit, replaceVisit, demoOffset
     } catch (cause: unknown) { setError(readableError(cause)); }
   }
 
-  async function extend(minutes: number, endsAtMs: number, closingAtMs: number): Promise<boolean> {
+  async function adjustTime(minutes: number, endsAtMs: number, closingAtMs: number): Promise<boolean> {
     if (visit === null || visit.status !== "aktif" || pending.current) return false;
     pending.current = true;
     setBusy(true);
     setError(null);
     try {
-      const deadline: number = extendedDeadline(endsAtMs, closingAtMs, Date.now() + serverOffsetMs + demoOffsetMs, minutes);
+      const deadline: number = adjustedDeadline(endsAtMs, closingAtMs, Date.now() + serverOffsetMs + demoOffsetMs, minutes);
       const updated: Visit = source === "api" ? await api.extendVisit(visit.id_sesi, randomUUID(), minutes)
         : { ...visit, planned_end_at: new Date(deadline).toISOString(), closing_at: new Date(closingAtMs).toISOString(), closing_limited: false };
       await replaceVisit(updated);
@@ -119,5 +119,5 @@ export function useVisitLifecycle({ api, source, visit, replaceVisit, demoOffset
     } finally { pending.current = false; setBusy(false); }
   }
 
-  return { serverOffsetMs, busy, error, dismissed, dismiss, extend, finish, refresh };
+  return { serverOffsetMs, busy, error, dismissed, dismiss, adjustTime, finish, refresh };
 }

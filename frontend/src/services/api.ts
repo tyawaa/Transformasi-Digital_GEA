@@ -374,6 +374,7 @@ export function readableError(error: unknown): string {
     if (error.code === "MUSEUM_CLOSED_DAY") return "Museum tutup pada hari Jumat, libur nasional, dan cuti bersama.";
     if (error.code === "SESSION_FINISHED") return "Kunjungan ini sudah selesai dan tidak dapat dilanjutkan kembali.";
     if (error.code === "VISIT_EXTENSION_TOO_LATE") return "Waktu tambahan sudah tidak cukup sebelum museum tutup. Kembali ke peta untuk bersiap keluar.";
+    if (error.code === "VISIT_REDUCTION_TOO_LARGE") return "Sisa waktu tidak cukup untuk pengurangan ini. Pilih pengurangan yang lebih kecil.";
     if (error.code === "VISIT_PLAN_REQUIRED") return "Lengkapi rencana kunjungan sebelum menambah waktu.";
     if (error.code === "MUSEUM_SCHEDULE_MISSING") return "Jadwal museum belum tersedia. Hubungi petugas museum.";
     if (error.status === 404 || error.code === "SERVICE_UNAVAILABLE") {

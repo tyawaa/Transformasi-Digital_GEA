@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Toast } from "../../design/Toast";
 import { AnimatedNotification } from "../../design/AnimatedNotification";
@@ -10,8 +10,8 @@ import { BackButton, FrameStage, StoryButton, useFrameBleed } from "../stories/h
 import { ageOptions, topics } from "./recommend";
 import { durationOptions } from "./visitTiming";
 import type { Preferences } from "./usePreferences";
-import { type ExploreMode, readExploreMode, saveExploreMode } from "../eyesfree/mode";
-import { useLanguage } from "./LanguageSettings";
+import type { ExploreMode } from "../eyesfree/mode";
+import { useExploreMode, useLanguage } from "./LanguageSettings";
 import { localizeCopy } from "../../data/localizedCopy";
 
 const headerTexture: number = require("../../../assets/design/preferences-header-texture.svg") as number;
@@ -74,11 +74,7 @@ export function PreferencesScreen(
 ): ReactElement {
   const { language, t } = useLanguage();
   const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
-  // Mode jelajah tidak ikut personalisasi server; disimpan di perangkat (lihat eyesfree/mode.ts).
-  const [mode, setMode] = useState<ExploreMode | null>(null);
-  useEffect((): void => {
-    readExploreMode().then(setMode, (): void => undefined);
-  }, []);
+  const { mode, select: setMode } = useExploreMode();
   const modeLabel: string | undefined = modes.find((item) => item.mode === mode)?.label;
   const answers: readonly [readonly string[], readonly string[], readonly string[], readonly string[]] = [
     value.age === "" ? [] : [value.age],
@@ -126,7 +122,6 @@ export function PreferencesScreen(
       setStep((step + 1) as 1 | 2 | 3);
       return;
     }
-    if (mode !== null) saveExploreMode(mode);
     onDone(value);
   }
 

@@ -4,7 +4,7 @@ import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { Button } from "./Button";
 import { colors, radius, spacing } from "./tokens";
 import { GeaText } from "./typography";
-import { useLanguage } from "../features/preferences/LanguageSettings";
+import { SettingsControl, useLanguage } from "../features/preferences/LanguageSettings";
 
 type SheetContentProps = {
   readonly title: string;
@@ -62,7 +62,7 @@ type SheetModalProps = SheetContentProps & {
 export function SheetModal({ visible, onClose, ...content }: SheetModalProps): ReactElement {
   const { t } = useLanguage();
   return (
-    <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal transparent statusBarTranslucent visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <Pressable
           accessibilityRole="button"
@@ -72,6 +72,7 @@ export function SheetModal({ visible, onClose, ...content }: SheetModalProps): R
         />
         <SheetContent {...content} />
       </View>
+      <SettingsControl />
     </Modal>
   );
 }

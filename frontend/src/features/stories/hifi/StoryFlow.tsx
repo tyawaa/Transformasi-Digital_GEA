@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { type ReactElement, useEffect, useRef, useState } from "react";
+import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Toast } from "../../../design/Toast";
 import { AnimatedNotification } from "../../../design/AnimatedNotification";
@@ -30,7 +30,7 @@ import type { CapturedPhoto } from "../../../services/photo";
 import { museumPoiById, type StoryContent } from "../../../data/museum";
 import { storyRecording } from "../../../data/poiAudio";
 import { localizeCopy, localizedPoiName } from "../../../data/localizedCopy";
-import { localizedQuestsForPoi, normalizeLocalQuestAnswer } from "../../../data/quests";
+import { normalizeLocalQuestAnswer } from "../../../data/quests";
 import { audioSource } from "../../../services/media";
 import { stopAllAudio } from "../../../services/audioFocus";
 import { markEyesFreeHeard } from "../../eyesfree/engine";
@@ -78,6 +78,7 @@ type Props = {
   readonly gpsFix: Fix | null;
   /** Membaca aliran GPS yang sama dengan peta, termasuk posisi Mode uji yang dipilih eksplisit. */
   readonly readGpsFix: (signal: AbortSignal) => Promise<Fix>;
+  readonly onOpenLocationSettings: () => Promise<void>;
   readonly progressOf: (poiId: string) => PoiProgress;
   readonly onProgress: (poiId: string, patch: Partial<PoiProgress>) => void;
   readonly onAnswer: (answer: AnswerResult) => void;
@@ -191,11 +192,15 @@ function StoryFlowSteps(props: Props & { readonly onRewards: (items: readonly { 
   const [scanState, setScanState] = useState<ScanState>(props.initialToken != null ? "detected" : "scanning");
   const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [detailAttempt, setDetailAttempt] = useState<number>(0);
   const [gpsAttempt, setGpsAttempt] = useState<number>(0);
   const [gpsLabel, setGpsLabel] = useState<readonly [string, string] | null>(null);
   const [gpsError, setGpsError] = useState<readonly [string, string] | null>(null);
   const [gpsFailureCode, setGpsFailureCode] = useState<string | null>(null);
   const checkpoint = museumPoiById(poiId);
+  const completeNarration = useCallback((): void => {
+    if (checkpoint !== undefined) markEyesFreeHeard(visit.id_sesi, checkpoint.code);
+  }, [checkpoint, visit.id_sesi]);
   const gpsInsidePoi: boolean = checkpoint !== undefined && props.gpsFix !== null &&
     stepGeofence([], props.gpsFix, [{ ...checkpoint, id: poiId }]).inside.includes(poiId);
   // Kembali ke daftar quest setelah verifikasi lokasi diperbarui.
@@ -210,16 +215,18 @@ function StoryFlowSteps(props: Props & { readonly onRewards: (items: readonly { 
   // "Aktifkan Mode Audio" dari ringkasan: narasi langsung diputar begitu tiba di Story Isi.
   const [autoPlayNarration, setAutoPlayNarration] = useState<boolean>(false);
 
-  // Muat ulang cerita yang sudah selesai atau masih terverifikasi.
+  // Muat ulang detail bahasa tanpa mengulang verifikasi atau mereset langkah cerita/quest.
   useEffect((): (() => void) | undefined => {
-    if (step !== "loading") return undefined;
+    const openingStory: boolean = step === "loading";
+    if (!openingStory && (poi === null || poi.language === language)) return undefined;
+    if (step === "gps" || step === "scan") return undefined;
     let active = true;
+    setError(null);
     source.poiDetail(poiId, language, visit.profil).then(
       (detail: PoiDetail): void => {
         if (!active) return;
         setPoi(detail);
-        const state: PoiProgress = progressOf(poiId);
-        setStep(resumeStep(state));
+        if (openingStory) setStep(resumeStep(progressOf(poiId)));
       },
       (cause: unknown): void => {
         if (active) setError(readableError(cause));
@@ -229,7 +236,7 @@ function StoryFlowSteps(props: Props & { readonly onRewards: (items: readonly { 
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, poiId]);
+  }, [step, poiId, poi?.language, language, source, visit.profil, detailAttempt]);
 
   useEffect((): void => {
     if (props.initialToken != null) void verify(props.initialToken);
@@ -342,6 +349,14 @@ function StoryFlowSteps(props: Props & { readonly onRewards: (items: readonly { 
           <GeaText variant="body16" color={colors.primary[900]} accessibilityLiveRegion="polite" style={styles.center}>
             {message === null ? t("Memeriksa lokasi koleksi...", "Checking your location…") : t(...message)}
           </GeaText>
+          {gpsFailureCode === "LOCATION_PERMISSION_BLOCKED" && <StoryButton
+            label={t("Buka pengaturan izin lokasi", "Open location permission settings")}
+            onPress={(): void => {
+              void props.onOpenLocationSettings().catch((cause: unknown): void => {
+                console.warn("gea_location_settings_open_failed", { error: readableError(cause) });
+                setGpsError(["Pengaturan izin lokasi belum bisa dibuka. Buka pengaturan HP atau pindai QR koleksi.", "Could not open location settings. Open your phone settings or scan the collection QR code."]);
+              });
+            }} />}
           {gpsError !== null && <StoryButton label={t("Periksa lokasi lagi", "Check location again")} onPress={(): void => setGpsAttempt((attempt: number): number => attempt + 1)} />}
           <StoryButton label={t("Gunakan QR koleksi", "Use collection QR code")} onPress={(): void => { setError(null); setStep("scan"); }} />
         </View>
@@ -369,7 +384,7 @@ function StoryFlowSteps(props: Props & { readonly onRewards: (items: readonly { 
     );
   }
 
-  if (poi === null) {
+  if (poi === null || poi.language !== language) {
     return (
       <FrameStage background={colors.primary[300]}>
         <StoryBackground />
@@ -377,32 +392,20 @@ function StoryFlowSteps(props: Props & { readonly onRewards: (items: readonly { 
         <View style={styles.centerBox}>
           {error === null
             ? <ActivityIndicator color={colors.primary[900]} />
-            : <GeaText variant="body16" color={colors.black} style={styles.center}>{error}</GeaText>}
+            : <>
+              <GeaText variant="body16" color={colors.black} style={styles.center} accessibilityRole="alert">{error}</GeaText>
+              <StoryButton label={t("Coba lagi", "Try again")} onPress={(): void => setDetailAttempt((attempt: number): number => attempt + 1)} />
+            </>}
         </View>
       </FrameStage>
     );
   }
 
-  const [originalDescription, audio] = poi.cards;
+  const [description, audio] = poi.cards;
   // Data lokal: konten anak dan quest dari sheet (questPlan memakai data lokal di semua mode); judul, fakta,
   // foto kedua, dan koleksi utamanya dari backend (description), data lokal hanya cadangan mode mock.
   const museumPoi = museumPoiById(poi.id_poi);
-  if (museumPoi !== undefined) markEyesFreeHeard(museumPoi.code);
   const local: StoryContent | null = source.kind === "mock" && language === "id" ? museumPoi?.content ?? null : null;
-  const english = language === "en" ? museumPoi?.content?.en?.[visit.profil === "anak" ? "anak" : "umum"] : undefined;
-  const description = english === undefined ? originalDescription : {
-    ...originalDescription, title: english.judul, text: english.cerita, fact: english.fakta, highlights: null,
-  };
-  const missingEnglish = language === "en" && english === undefined && poi.language !== "en";
-  if (missingEnglish) {
-    return <FrameStage background={colors.primary[300]}>
-      <StoryBackground />
-      <BackButton onPress={props.onExit} label="Back" />
-      <View style={styles.centerBox}>
-        <GeaText variant="body16" color={colors.primary[900]} accessibilityRole="alert">English text is not available for this collection.</GeaText>
-      </View>
-    </FrameStage>;
-  }
   const poiName: string = museumPoi === undefined ? poi.nama : localizedPoiName(museumPoi, language);
   const secondPhoto: string = description.secondPhotoUrl;
   // Halaman ke-2 isi cerita ("Story Isi 2"): kartu koleksi yang disorot + fakta menarik.
@@ -419,13 +422,7 @@ function StoryFlowSteps(props: Props & { readonly onRewards: (items: readonly { 
   const fakta: string | undefined = (kid ? local?.faktaAnak : undefined) ?? description.fact ?? local?.fakta;
   const pageTwoTitle: string = fakta !== undefined ? t("Fakta Menarik", "Fun Fact") : t("Cari di Ruangan Ini", "Find in This Room");
   const pageTwoText: string = [fakta, highlights.length > 0 ? t(`Koleksi di ruangan ini: ${highlights.join(", ")}.`, `Collections in this room: ${highlights.join(", ")}.`) : undefined].filter((value: string | undefined): boolean => value !== undefined).join("\n\n");
-  const englishQuests: readonly Quest[] = language === "en" ? localizedQuestsForPoi(poiId, visit.profil, "en") : [];
-  const quests: readonly Quest[] = poi.quests.filter((quest: Quest): boolean => quest.isDisabled !== true).map((quest: Quest): Quest => {
-    const translation = englishQuests.find((entry) => entry.idQuest === quest.idQuest);
-    if (translation === undefined) return quest;
-    const { title, instruksi, pertanyaan, options } = translation;
-    return { ...quest, title, instruksi, pertanyaan, options, hint: translation.hint, penjelasan: translation.penjelasan };
-  });
+  const quests: readonly Quest[] = poi.quests.filter((quest: Quest): boolean => quest.isDisabled !== true);
   const selectedQuest: Quest | undefined = quests.find((quest: Quest): boolean => quest.idQuest === selectedQuestId);
 
   function showResult(): void {
@@ -573,6 +570,7 @@ function StoryFlowSteps(props: Props & { readonly onRewards: (items: readonly { 
               narration={narration}
               autoPlay={autoPlayNarration}
               onAutoPlayed={(): void => setAutoPlayNarration(false)}
+              onCompleted={completeNarration}
               suspend={paused}
               style={styles.audioButton}
             />}
@@ -635,6 +633,8 @@ function englishGpsError(cause: unknown): string {
         return "No location received within 15 seconds. Check location services and try again, or scan the collection QR code.";
       case "LOCATION_PERMISSION_DENIED":
         return "Allow location access, then check again or scan the collection QR code.";
+      case "LOCATION_PERMISSION_BLOCKED":
+        return "Enable location access in the app settings, then return to GEA.";
       case "LOCATION_ACCURACY_UNAVAILABLE":
         return "Location accuracy is unavailable. Check again or scan the collection QR code.";
       case "LOCATION_STOPPED":

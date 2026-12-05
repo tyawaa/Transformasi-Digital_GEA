@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { museumPois } from "../src/data/museum.ts";
-import { extendedDeadline, extensionOptions, MINUTE_MS, suggestNextPoi, visitPrompt } from "../src/features/visit/lifecycle.ts";
+import { recommendRouteForBudget } from "../src/features/preferences/recommend.ts";
+import { adjustedDeadline, extendedDeadline, extensionOptions, MINUTE_MS, reductionOptions, suggestNextPoi, visitPrompt } from "../src/features/visit/lifecycle.ts";
 
 const now = Date.parse("2026-11-25T14:00:00+07:00");
 const closing = Date.parse("2026-11-25T16:00:00+07:00");
@@ -22,6 +23,20 @@ test("pengingat jam tutup mengalahkan durasi pribadi dan rute selesai", () => {
   assert.equal(visitPrompt(closing - 15 * MINUTE_MS, now, closing, true), "closing_soon");
   assert.equal(visitPrompt(closing - 5 * MINUTE_MS, now, closing, true), "closing_prepare");
   assert.equal(visitPrompt(closing, now, closing, true), null);
+});
+
+test("waktu yang dikurangi memangkas rekomendasi POI yang tersisa", () => {
+  const prefs = { age: "18-24 Tahun", duration: "30-45 Menit", topics: ["Batuan & Mineral"] };
+  const remaining = ["P01", "P03", "P07"];
+  const deadline = now + 30 * MINUTE_MS;
+  assert.deepEqual(reductionOptions(deadline, now), [-5, -10, -20]);
+  assert.throws(() => adjustedDeadline(deadline, closing, now, -30), RangeError);
+  const shortened = adjustedDeadline(deadline, closing, now, -20);
+  const original = recommendRouteForBudget(prefs, remaining, 30, false);
+  const updated = recommendRouteForBudget(prefs, remaining, (shortened - now) / MINUTE_MS, false);
+  assert.ok(updated.totalMinutes <= 10);
+  assert.ok(updated.codes.length < original.codes.length);
+  assert.ok(updated.codes.every((code) => remaining.includes(code)));
 });
 
 test("rekomendasi memakai minat, waktu aktivitas dan perpindahan, tanpa mengubah data masukan", () => {

@@ -9,7 +9,8 @@
   "calendarYears": [2026, 2027],
   "overrides": [
     { "date": "2026-11-26", "openingTime": "06:00", "closingTime": "16:00", "reason": "Jam buka sementara untuk pengujian pengguna" },
-    { "date": "2026-12-05", "openingTime": "00:00", "closingTime": "23:59", "reason": "Pengujian pengguna sampai malam, khusus 5 Desember 2026" }
+    { "date": "2026-12-05", "openingTime": "00:00", "closingTime": "23:59", "reason": "Pengujian pengguna sampai malam, khusus 5 Desember 2026" },
+    { "date": "2026-12-06", "openingTime": "00:00", "closingTime": "24:00", "reason": "Pengujian pengguna sampai tengah malam, khusus 6 Desember 2026" }
   ],
   "weekly": [
     { "weekday": 0, "openingTime": "09:00", "closingTime": "14:00" },

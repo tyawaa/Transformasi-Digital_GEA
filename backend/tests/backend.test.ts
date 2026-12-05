@@ -140,7 +140,7 @@ Deno.test("integrasi SQL: migrasi, enam POI, hak akses, QR, jawaban, idempotensi
     }
     await test.step("database kosong menerima 10 draft tanpa media, idempoten dan belum terpublikasi", async (): Promise<void> => {
       const result = await database.query(
-        "select p.*,k.* from public.poi p join public.konten k using(id_poi)",
+        "select p.*,k.* from public.poi p join public.konten k using(id_poi) where k.bahasa='id'",
       );
       equal(result.rows.length, 10);
       for (const story of approvedStories.stories) {
@@ -166,7 +166,7 @@ Deno.test("integrasi SQL: migrasi, enam POI, hak akses, QR, jawaban, idempotensi
       );
       equal((await database.query("select * from public.quest")).rows.length, 0);
       await database.exec(prepareStoryDrafts(approvedStories, parseCheckpointDataset(catalog)));
-      equal((await database.query("select * from public.konten")).rows.length, 10);
+      equal((await database.query("select * from public.konten where bahasa='id'")).rows.length, 10);
       await rejects(
         database.exec("update public.poi set is_published=true"),
         /POI_DETAILS_INCOMPLETE/,
@@ -281,7 +281,7 @@ Deno.test("integrasi SQL: migrasi, enam POI, hak akses, QR, jawaban, idempotensi
         await database.exec(seed);
         await database.exec(seed);
         const variants = await database.query(
-          "select profil,count(*)::int as count from public.konten group by profil order by profil",
+          "select profil,count(*)::int as count from public.konten where bahasa='id' group by profil order by profil",
         );
         deepStrictEqual(variants.rows, [{ profil: "anak", count: 11 }, {
           profil: "dewasa",
@@ -289,7 +289,7 @@ Deno.test("integrasi SQL: migrasi, enam POI, hak akses, QR, jawaban, idempotensi
         }]);
         equal((await database.query("select * from public.quest")).rows.length, 14);
         const adult = await database.query(
-          "select teks_cerita,fakta_menarik,koleksi_sorotan from public.konten where id_poi='30000000-0000-4000-8000-000000000003' and profil='dewasa'",
+          "select teks_cerita,fakta_menarik,koleksi_sorotan from public.konten where id_poi='30000000-0000-4000-8000-000000000003' and bahasa='id' and profil='dewasa'",
         );
         const adultStory: JsonObject = object(adult.rows[0], "POI-03 dewasa");
         ok(String(adultStory.teks_cerita).includes("obsidian"));
@@ -299,12 +299,18 @@ Deno.test("integrasi SQL: migrasi, enam POI, hak akses, QR, jawaban, idempotensi
           "Batuapung penuh rongga udara sehingga sangat ringan, bahkan bisa mengapung di air.",
         );
         const child = await database.query(
-          "select judul_cerita,teks_cerita from public.konten where id_poi='30000000-0000-4000-8000-000000000001' and profil='anak'",
+          "select judul_cerita,teks_cerita from public.konten where id_poi='30000000-0000-4000-8000-000000000001' and bahasa='id' and profil='anak'",
         );
         equal(
           object(child.rows[0], "POI-01 anak").judul_cerita,
           "Yuk, Kenalan dengan Hewan Purba Indonesia!",
         );
+        const english = await database.query<{ stories: number; quests: number; options: number }>(
+          `select (select count(*)::int from public.konten where bahasa='en') as stories,
+            (select count(*)::int from public.quest_teks where bahasa='en') as quests,
+            (select count(*)::int from public.quest_opsi_text where bahasa='en') as options`,
+        );
+        deepStrictEqual(english.rows, [{ stories: 22, quests: 21, options: 18 }]);
         deepStrictEqual(
           (await database.query(
             "select id_poi,path_foto,is_published from public.poi order by id_poi",

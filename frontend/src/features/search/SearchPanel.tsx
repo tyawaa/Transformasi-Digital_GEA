@@ -1,6 +1,6 @@
 import { Image, type ImageErrorEventData } from "expo-image";
 import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, TextInput, type TextStyle, View } from "react-native";
+import { Modal, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, TextInput, type TextStyle, View } from "react-native";
 import type { MuseumPoi } from "../../data/museum";
 import { photoHuntPhoto } from "../../data/photoHuntPhotos";
 import { poiStoryPhoto } from "../../data/poiMedia";
@@ -8,7 +8,8 @@ import { colors, shadows } from "../../design/tokens";
 import { GeaText, useFont } from "../../design/typography";
 import { FrameStage, useFrameBleed } from "../stories/hifi/parts";
 import { buildLocalizedSearchIndex, MIN_QUERY_LENGTH, normalize, type SearchEntry, type SearchKind, searchMuseum } from "./search";
-import { useLanguage } from "../preferences/LanguageSettings";
+import { FramedSettingsControl } from "../preferences/FramedSettingsControl";
+import { SettingsControl, useLanguage } from "../preferences/LanguageSettings";
 import { localizedPoiName } from "../../data/localizedCopy";
 
 type Props = {
@@ -37,7 +38,7 @@ export function SearchPanel({ pois, onPick, onClose }: Props): ReactElement {
   const [kind, setKind] = useState<SearchKind | null>(null);
   const [room, setRoom] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState<boolean>(false);
-  const resultsRef = useRef<ScrollView>(null);
+  const resultsRef = useRef<ScrollViewInstance>(null);
   const inputFont: TextStyle = useFont("Qanelas-Regular");
   const { span } = useFrameBleed();
   const index: readonly SearchEntry[] = useMemo((): readonly SearchEntry[] => buildLocalizedSearchIndex(pois, language), [pois, language]);
@@ -74,6 +75,7 @@ export function SearchPanel({ pois, onPick, onClose }: Props): ReactElement {
           {room !== null && <View style={styles.filterDot} />}
         </Pressable>
       </View>
+      <FramedSettingsControl position={{ right: 12, top: 111 }} />
       <View style={styles.categories}>
         {categories.map((category: Category): ReactElement => (
           <Pressable key={category.kind} accessibilityRole="button" accessibilityLabel={t(`Kategori ${category.label}`, `Category ${category.englishLabel}`)}
@@ -103,7 +105,7 @@ export function SearchPanel({ pois, onPick, onClose }: Props): ReactElement {
           return <SearchCard key={`${entry.kind}-${entry.roomCode}-${entry.label}`} entry={entry} poi={poi} category={category} onPick={onPick} />;
         })}
       </ScrollView>
-      <Modal visible={filtersOpen} transparent animationType="slide" onRequestClose={(): void => setFiltersOpen(false)}>
+      <Modal visible={filtersOpen} transparent statusBarTranslucent animationType="slide" onRequestClose={(): void => setFiltersOpen(false)}>
         <FrameStage background="rgba(31, 26, 22, 0.45)">
           <Pressable accessibilityRole="button" accessibilityLabel={t("Tutup filter ruang", "Close room filter")} style={StyleSheet.absoluteFill} onPress={(): void => setFiltersOpen(false)} />
           <View style={styles.filterSheet}>
@@ -127,6 +129,7 @@ export function SearchPanel({ pois, onPick, onClose }: Props): ReactElement {
             </ScrollView>
           </View>
         </FrameStage>
+        <SettingsControl />
       </Modal>
     </FrameStage>
   );
@@ -191,7 +194,7 @@ const styles = StyleSheet.create({
   title: { position: "absolute", left: 16, right: 76, top: 58, fontSize: 32, lineHeight: 38 },
   back: { position: "absolute", right: 16, top: 54, width: 36, height: 36, borderRadius: 18, backgroundColor: colors.secondaryYellow[0], alignItems: "center", justifyContent: "center" },
   backIcon: { width: 22, height: 22, transform: [{ rotate: "180deg" }] },
-  searchRow: { position: "absolute", top: 106, left: 12, right: 12, height: 54, flexDirection: "row", gap: 8 },
+  searchRow: { position: "absolute", top: 106, left: 12, right: 64, height: 54, flexDirection: "row", gap: 8 },
   inputBox: { flex: 1 },
   input: { flex: 1, position: "relative", zIndex: 1, paddingHorizontal: 18, paddingVertical: 0, fontSize: 16, color: colors.primary[900] },
   filterButton: { width: 44, height: 54 },

@@ -188,6 +188,8 @@ export function useVisitSession(
     setNotice(null);
     setScannerOpen(false);
     setLocationIssue(null);
+    setCurrentLocation(null);
+    setLocationLabel(t("Memeriksa lokasi...", "Checking location…"));
   }
   return {
     notice: notice === null ? null : { title: localizeCopy(notice.title, language), description: localizeCopy(notice.description, language) },

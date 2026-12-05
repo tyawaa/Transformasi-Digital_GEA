@@ -94,6 +94,19 @@ Deno.test("siklus kunjungan: tambah waktu idempoten, jam tutup, pemilik dan ring
       await rejects(database.query("select public.tambah_waktu_kunjungan($1,$2,$3,10)", [other, session, request]), /SESSION_NOT_FOUND/);
       await rejects(database.query("select public.tambah_waktu_kunjungan($1,$2,$3,11)", [owner, session, request]), /VISIT_EXTENSION_INVALID/);
     });
+    await test.step("pengurangan idempoten dan tidak bisa melewati waktu sekarang", async (): Promise<void> => {
+      const before: VisitRow = await read();
+      const reduce = (id: string): Promise<unknown> => database.query(
+        "select public.tambah_waktu_kunjungan($1,$2,$3,-10)", [owner, session, id],
+      );
+      const reduction: string = "60000000-0000-4000-8000-000000000004";
+      await reduce(reduction);
+      await reduce(reduction);
+      equal(Date.parse((await read()).planned_end_at), Date.parse(before.planned_end_at) - 600_000);
+      await database.query("update public.sesi_kunjungan set planned_end_at=now()+interval '5 minutes' where id_sesi=$1", [session]);
+      await rejects(reduce("60000000-0000-4000-8000-000000000005"), /VISIT_REDUCTION_TOO_LARGE/);
+      await database.query("update public.sesi_kunjungan set planned_end_at=$2 where id_sesi=$1", [session, before.planned_end_at]);
+    });
     await test.step("jadwal khusus backend membatasi tambahan dan menyisakan lima menit keluar", async (): Promise<void> => {
       await database.exec(`insert into private.museum_calendar(visit_date,opening_time,closing_time,is_closed) values((now() at time zone 'Asia/Jakarta')::date+2,time '09:00',time '12:00',false)`);
       await database.query("select public.status_kunjungan($1,$2)", [owner, session]);

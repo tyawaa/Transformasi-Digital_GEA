@@ -1,6 +1,7 @@
 // Lokasi latar belakang untuk mode tanpa layar. Task harus didaftarkan saat modul pertama dimuat
 // (diimpor dari index.ts), bukan di dalam komponen.
 // Catatan: Expo Go tidak mendukung lokasi latar belakang; uji layar terkunci memakai development build.
+import { isRunningInExpoGo } from "expo";
 import * as Location from "expo-location";
 import type { Language } from "../../domain/contracts";
 import * as TaskManager from "expo-task-manager";
@@ -32,7 +33,7 @@ if (Platform.OS !== "web") {
 export type BackgroundResult = "running" | "denied" | "unsupported";
 
 export async function startBackgroundGuidance(language: Language): Promise<BackgroundResult> {
-  if (Platform.OS === "web") return "unsupported";
+  if (Platform.OS === "web" || isRunningInExpoGo()) return "unsupported";
   try {
     const permission = await Location.requestBackgroundPermissionsAsync();
     if (!permission.granted) return "denied";
@@ -58,7 +59,7 @@ export async function startBackgroundGuidance(language: Language): Promise<Backg
 }
 
 export async function stopBackgroundGuidance(): Promise<void> {
-  if (Platform.OS === "web") return;
+  if (Platform.OS === "web" || isRunningInExpoGo()) return;
   try {
     if (await Location.hasStartedLocationUpdatesAsync(TASK)) await Location.stopLocationUpdatesAsync(TASK);
   } catch (cause: unknown) {

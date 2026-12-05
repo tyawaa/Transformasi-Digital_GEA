@@ -1,4 +1,4 @@
-import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { type AudioStatus, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { type ReactElement, useEffect, useRef } from "react";
 import { type StyleProp, View, type ViewStyle } from "react-native";
 import { releaseAudio } from "../../../services/audioFocus";
@@ -15,6 +15,7 @@ type Props = {
   /** true sekali saat "Aktifkan Mode Audio" ditekan dari ringkasan; narasi langsung diputar. */
   readonly autoPlay: boolean;
   readonly onAutoPlayed: () => void;
+  readonly onCompleted: () => void;
   /** true saat cerita diistirahatkan (lihat PauseButton); narasi ikut dijeda. */
   readonly suspend: boolean;
   readonly style?: StyleProp<ViewStyle>;
@@ -25,10 +26,11 @@ type Props = {
  * lintas halaman Story Isi 1/2 selama narasinya sama, jadi audio tidak mengulang saat membalik halaman.
  * Narasi hanya diputar lewat tombol (termasuk "Aktifkan Mode Audio"), tidak otomatis.
  */
-export function NarrationButton({ narration, autoPlay, onAutoPlayed, suspend, style }: Props): ReactElement {
+export function NarrationButton({ narration, autoPlay, onAutoPlayed, onCompleted, suspend, style }: Props): ReactElement {
   const player = useAudioPlayer(narration.source);
   const status = useAudioPlayerStatus(player);
   const autoPlayedFor = useRef<string | null>(null);
+  const playbackStarted = useRef<boolean>(false);
   const id = useRef<symbol>(Symbol("story-audio")).current;
 
   // Keluar dari cerita: audio berhenti, tidak terus bunyi di layar lain.
@@ -46,6 +48,16 @@ export function NarrationButton({ narration, autoPlay, onAutoPlayed, suspend, st
       console.warn("gea_audio_mode_failed", { error: cause instanceof Error ? cause.message : String(cause) });
     });
   }, []);
+
+  useEffect((): (() => void) => {
+    const subscription = player.addListener("playbackStatusUpdate", (status: AudioStatus): void => {
+      if (status.playing) playbackStarted.current = true;
+      if (!status.didJustFinish || !playbackStarted.current) return;
+      playbackStarted.current = false;
+      onCompleted();
+    });
+    return (): void => subscription.remove();
+  }, [player, onCompleted]);
 
   useEffect((): void => {
     if (!autoPlay || !status.isLoaded || autoPlayedFor.current === narration.key) return;

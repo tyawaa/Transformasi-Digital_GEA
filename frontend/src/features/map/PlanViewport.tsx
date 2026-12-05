@@ -11,6 +11,7 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
+  type ViewInstance,
   type ViewStyle,
 } from "react-native";
 import { colors, shadows } from "../../design/tokens";
@@ -48,6 +49,7 @@ const MAP_HEIGHT: number = 316;
 const EXPANDED_MAP_HEIGHT: number = VIEW_HEIGHT - MAP_TOP - PREVIEW_COLLAPSED_HEIGHT;
 const MIN_ZOOM: number = 0.18;
 const MAX_ZOOM: number = 1.8;
+const USE_NATIVE_MAP_ANIMATIONS: boolean = Platform.OS !== "web";
 const webTouchStyle: ViewStyle & { readonly touchAction: "none"; readonly userSelect: "none" } = {
   touchAction: "none",
   userSelect: "none",
@@ -153,7 +155,7 @@ export function PlanViewport(props: Props): ReactElement {
   const [camera, setCamera] = useState<Camera>(centeredCamera(props.location ?? ENTRANCE, 0.85, mapHeight));
   const [following, setFollowing] = useState<boolean>(true);
   const [toolsOpen, setToolsOpen] = useState<boolean>(false);
-  const viewportRef = useRef<View>(null);
+  const viewportRef = useRef<ViewInstance>(null);
   const rotation = useRef<Animated.Value>(new Animated.Value(0)).current;
   const rotationTarget = useRef<number>(0);
   const rotationAnchor = useRef<PlanPoint | null>(props.location);
@@ -194,7 +196,7 @@ export function PlanViewport(props: Props): ReactElement {
       ? headingUpRotation(degrees, props.planBearing) : 0;
     const next: number = rotationTarget.current + headingDelta(rotationTarget.current, target);
     rotationTarget.current = next;
-    Animated.timing(rotation, { toValue: next, duration: 180, useNativeDriver: true }).start();
+    Animated.timing(rotation, { toValue: next, duration: 180, useNativeDriver: USE_NATIVE_MAP_ANIMATIONS }).start();
   }, [props.orientation.state.degrees, props.planBearing, compassActive, following, rotation]);
 
   useEffect((): void => {
@@ -204,7 +206,7 @@ export function PlanViewport(props: Props): ReactElement {
     }
     const point: PlanPoint = { x: locationX, y: locationY };
     if (lastLocation.current === null || (compassActive && following)) dot.setValue(point);
-    else Animated.timing(dot, { toValue: point, duration: 450, useNativeDriver: false }).start();
+    else Animated.timing(dot, { toValue: point, duration: 450, useNativeDriver: USE_NATIVE_MAP_ANIMATIONS }).start();
     lastLocation.current = point;
     if (following) setCamera((current: Camera): Camera => compassActive ? headingCamera(point, current.zoom, mapHeight) : centeredCamera(point, current.zoom, mapHeight));
   }, [locationX, locationY, following, compassActive, dot, mapHeight]);
@@ -389,7 +391,9 @@ export function PlanViewport(props: Props): ReactElement {
             <GeaText variant="heading24" color={colors.primary[900]} style={{ textAlign: "center" }}>{t("Pintu keluar ↓", "Exit ↓")}</GeaText>
           </View>}
           {props.location !== null && (
-            <Animated.View accessibilityLabel={t("Perkiraan posisimu dari GPS", "Estimated GPS position")} pointerEvents="none" style={[styles.you, { left: dot.x, top: dot.y, transform: [{ rotate: counterRotationStyle }] }]}>
+            <Animated.View accessibilityLabel={t("Perkiraan posisimu dari GPS", "Estimated GPS position")} pointerEvents="none" style={[styles.you, {
+              transform: [...dot.getTranslateTransform(), { rotate: counterRotationStyle }],
+            }]}>
               {compassActive && following && <View style={styles.youDirection} />}
               <View style={styles.youHalo}><View style={styles.youDot} /></View>
             </Animated.View>
@@ -468,7 +472,7 @@ const styles = StyleSheet.create({
   order: { position: "absolute", right: -5, top: -10, minWidth: 24, height: 24, paddingHorizontal: 4, alignItems: "center", justifyContent: "center", borderRadius: 12, borderWidth: 2, borderColor: colors.primary[0], backgroundColor: colors.primary[700] },
   nextOrder: { backgroundColor: colors.secondaryGreen[800] },
   unavailable: { opacity: 0.5 },
-  you: { position: "absolute", width: 64, marginLeft: -32, marginTop: -32, alignItems: "center", zIndex: 4, transformOrigin: [32, 32, 0] },
+  you: { position: "absolute", left: 0, top: 0, width: 64, marginLeft: -32, marginTop: -32, alignItems: "center", zIndex: 4, transformOrigin: [32, 32, 0] },
   youDirection: { position: "absolute", top: -10, width: 0, height: 0, borderLeftWidth: 8, borderRightWidth: 8, borderBottomWidth: 14, borderLeftColor: "transparent", borderRightColor: "transparent", borderBottomColor: colors.secondaryGreen[600] },
   youHalo: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.secondaryYellow[100], alignItems: "center", justifyContent: "center" },
   youDot: { width: 32, height: 32, borderRadius: 16, borderWidth: 3, borderColor: colors.secondaryYellow[0], backgroundColor: colors.secondaryGreen[400] },

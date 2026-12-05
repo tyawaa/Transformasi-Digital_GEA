@@ -10,6 +10,7 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
+  type ViewInstance,
 } from "react-native";
 import { Button } from "../../design/Button";
 import { PoiCard } from "../../design/Cards";
@@ -56,7 +57,7 @@ export function OnboardingScreen(
 
   // Web: browser menggulir kontainer ber-overflow hidden agar tombol yang difokus terlihat,
   // sehingga adegan bergeser. Kunci posisi gulirnya di 0 (tidak terjadi di HP).
-  const rootRef = useRef<View>(null);
+  const rootRef = useRef<ViewInstance>(null);
   useEffect((): (() => void) | undefined => {
     if (Platform.OS !== "web") return undefined;
     const node = rootRef.current as unknown as HTMLElement | null;

@@ -26,6 +26,18 @@ export function extendedDeadline(endsAtMs: number, closingAtMs: number, nowMs: n
   return Math.max(endsAtMs, nowMs) + minutes * MINUTE_MS;
 }
 
+export function reductionOptions(endsAtMs: number, nowMs: number): readonly number[] {
+  return [-5, -10, -20, -30].filter((minutes: number): boolean => endsAtMs + minutes * MINUTE_MS > nowMs);
+}
+
+export function adjustedDeadline(endsAtMs: number, closingAtMs: number, nowMs: number, minutes: number): number {
+  if (minutes > 0) return extendedDeadline(endsAtMs, closingAtMs, nowMs, minutes);
+  if (!reductionOptions(endsAtMs, nowMs).includes(minutes)) {
+    throw new RangeError(`Pengurangan waktu tidak tersedia: minutes=${minutes}, endsAtMs=${endsAtMs}, nowMs=${nowMs}`);
+  }
+  return endsAtMs + minutes * MINUTE_MS;
+}
+
 /** Jam museum selalu mendapat prioritas; durasi pribadi tidak pernah menutup sesi otomatis. */
 export function visitPrompt(nowMs: number, endsAtMs: number, closingAtMs: number, routeDone: boolean): VisitPrompt | null {
   const closingRemaining: number = closingAtMs - nowMs;

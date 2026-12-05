@@ -1,6 +1,7 @@
 import { registerRootComponent } from 'expo';
 import './src/features/eyesfree/background';
 import { Platform } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createElement, type ReactElement } from 'react';
 import App from './App';
 import DesignSystemPreview from './src/design/DesignSystemPreview';
@@ -19,7 +20,9 @@ if (
 }
 
 function LocalizedDesignPreview(): ReactElement {
-  return createElement(LanguageSettingsProvider, { children: createElement(DesignSystemPreview) });
+  return createElement(SafeAreaProvider, null,
+    createElement(LanguageSettingsProvider, { children: createElement(DesignSystemPreview) }),
+  );
 }
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

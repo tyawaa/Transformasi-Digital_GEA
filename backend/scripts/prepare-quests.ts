@@ -72,5 +72,9 @@ if (import.meta.main) {
   if (markerIndex < 0) {
     throw new Error("Seed B6 tidak memiliki penanda konten quest yang dihasilkan.");
   }
-  await Deno.writeTextFile(seedPath, seed.slice(0, markerIndex) + marker + content + prepareChildQuests());
+  await Deno.writeTextFile(
+    seedPath,
+    seed.slice(0, markerIndex) + marker + content + prepareChildQuests() +
+      "\nselect private.seed_english_poi_content();\n",
+  );
 }

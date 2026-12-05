@@ -4,9 +4,8 @@ Untuk download dan setup di laptop baru, mulai dari [panduan utama](../README.md
 Panduan tersebut mencakup `.env`, backend cloud/lokal, file yang tidak masuk Git,
 serta build APK dengan model foto.
 
-Proyek Expo SDK 57 dan TypeScript, mengikuti SDK Expo Go yang tersedia saat
-setup. Folder ini terpisah dari backend Deno/Supabase. Tidak ada secret admin
-dalam aplikasi.
+Proyek memakai Expo SDK 58 dan TypeScript. Folder ini terpisah dari backend
+Deno/Supabase. Tidak ada secret admin dalam aplikasi.
 
 ## Membuka di HP
 
@@ -24,35 +23,22 @@ Expo Go dan gunakan akun Expo yang sama dengan CLI jika diminta. QR server Expo
 untuk membuka aplikasi berbeda dari QR museum yang dipindai di dalam aplikasi.
 Pengujian kamera dan GPS dilakukan pada HP fisik.
 
-Jika HP tidak dapat menjangkau koneksi LAN, gunakan tunnel ngrok yang sudah
-menjadi dev dependency lokal proyek:
+Jika HP tidak dapat menjangkau koneksi LAN, masuk ke akun Expo lalu jalankan
+server dengan tunnel:
 
 ```powershell
+npx expo login
 npm run start:tunnel
 ```
 
-Tunnel memerlukan internet di laptop dan HP; keduanya tidak harus berada pada
-Wi-Fi yang sama. Scan QR baru dari terminal. Tidak perlu menambahkan kata
-`ngrok` pada command atau menginstalnya secara global. Jika port 8081 masih
-dipakai server lain, gunakan `npm run start:tunnel -- --port 8082`, atau
-hentikan server lama melalui terminalnya sendiri. Tunnel mengubah jalur koneksi,
-bukan versi SDK. Jika Expo Go menampilkan SDK mismatch, versi SDK perlu
-disesuaikan berdasarkan pesan tersebut.
+Tunnel memerlukan internet di laptop dan HP. Scan QR baru dari terminal. Jika
+port 8081 dipakai server lain, gunakan `npm run start:tunnel -- --port 8082`.
 
 `npm run android` membuka emulator/perangkat Android yang sudah disiapkan.
 `npm run ios` memerlukan simulator iOS di macOS; pengguna Windows tetap dapat
 memakai iPhone dengan Expo Go. `npm run web` membuka versi browser untuk
 memeriksa tampilan. Kamera/lokasi browser mengikuti izin browser dan persyaratan
 secure context.
-
-Pada mesin Windows ini, log ngrok menunjukkan
-`x509: certificate signed by unknown authority`. Paket lokal dan executable
-ngrok berfungsi, tetapi tunnel belum berhasil terhubung. Konfigurasi profil Expo
-di `C:\Users\Tyara\.expo\ngrok.yml` menggunakan CA bawaan ngrok; validasi TLS
-tetap aktif. Pengujian CA Windows juga belum dapat memverifikasi sertifikat yang
-diterima. Periksa sertifikat/jalur jaringan sebelum menambahkan CA apa pun.
-Salinan konfigurasi asal ada di `.expo/ngrok.original.yml`; file profil dan
-backup dapat berisi kredensial ngrok sehingga tidak boleh dimasukkan Git.
 
 ## Coba di browser tanpa `expo start`
 
@@ -210,12 +196,6 @@ di perangkat. Gunakan build Expo Go di HP untuk memeriksa izin ditolak, GPS
 lemah, QR invalid, dan keberhasilan gating setelah backend cloud siap. Detail
 error HTTP dicatat sebagai field terstruktur di log Metro; token Auth tidak
 dicetak.
-
-Audit dependency SDK 57 dan tooling tunnel masih melaporkan 15 temuan transitif
-(3 high). Versi Zod yang dipakai kode aplikasi adalah 4.6.7; temuan Zod lama
-berasal dari tooling Expo. Saran `npm audit fix
---force` memindahkan Expo ke SDK
-58, sehingga tidak diterapkan pada target Expo Go SDK 57 ini.
 
 ## Geofence GPS (E10)
 

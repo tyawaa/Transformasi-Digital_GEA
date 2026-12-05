@@ -79,8 +79,9 @@ test("jadwal museum: batas buka, akhir pekan, Jumat, hari libur dan tanggal WIB"
     ["2026-12-05T07:30:00+07:00", "open"],
     ["2026-12-05T23:58:59+07:00", "open"],
     ["2026-12-05T23:59:00+07:00", "after_closing"],
-    ["2026-12-06T08:59:59+07:00", "before_opening"],
-    ["2026-12-06T14:00:00+07:00", "after_closing"],
+    ["2026-12-06T00:00:00+07:00", "open"],
+    ["2026-12-06T23:59:59+07:00", "open"],
+    ["2026-12-07T00:00:00+07:00", "before_opening"],
     ["2026-12-24T10:00:00+07:00", "closed_day"],
     ["2026-12-25T10:00:00+07:00", "closed_day"],
     ["2027-03-10T10:00:00+07:00", "closed_day"],
@@ -92,5 +93,6 @@ test("jadwal museum: batas buka, akhir pekan, Jumat, hari libur dan tanggal WIB"
     if (expected !== "open") assert.equal(visitWindow("< 30 menit", at).budgetMinutes, 0, timestamp);
   }
   assert.equal(museumDayAt(Date.parse("2026-11-28T10:00:00+07:00")).closingAtMs, Date.parse("2026-11-28T14:00:00+07:00"));
+  assert.equal(museumDayAt(Date.parse("2026-12-06T12:00:00+07:00")).closingAtMs, Date.parse("2026-12-07T00:00:00+07:00"));
   assert.throws(() => museumDayAt(Date.parse("2028-01-03T10:00:00+07:00")), /Kalender museum tahun 2028 belum tersedia/);
 });

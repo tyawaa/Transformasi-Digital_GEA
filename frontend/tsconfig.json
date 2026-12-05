@@ -1,6 +1,8 @@
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
+    // Use published declarations for packages that export React Native source before their types.
+    "customConditions": [],
     "strict": true,
     "allowImportingTsExtensions": true,
     "noUncheckedIndexedAccess": true,

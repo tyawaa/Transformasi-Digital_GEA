@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type AnswerResult,
   type ScoredAnswerResult,
@@ -38,7 +38,7 @@ export type VisitProgressState = {
   readonly replaceVisit: (visit: Visit) => Promise<void>;
   readonly update: (poiId: string, patch: Partial<PoiProgress>) => void;
   readonly recordAnswer: (answer: AnswerResult) => void;
-  readonly endVisit: () => void;
+  readonly endVisit: () => Promise<void>;
 };
 
 function warn(event: string, cause: unknown): void {
@@ -56,6 +56,7 @@ export function useVisitProgress(source: StoriesSource): VisitProgressState {
   const [rewards, setRewards] = useState<VisitRewards>({ totalPoints: 0, badges: [] });
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState<number>(0);
+  const activeVisitId = useRef<string | null>(null);
 
   useEffect((): (() => void) => {
     let active = true;
@@ -88,9 +89,10 @@ export function useVisitProgress(source: StoriesSource): VisitProgressState {
         [answer.idPoi]: recordQuestAnswer(current[answer.idPoi] ?? { ...emptyProgress, closed: true }, answer, questPlan(answer.idPoi, restoredVisit.profil)),
       }), local);
       if (!active) return;
+      activeVisitId.current = restoredVisit.id_sesi;
       setVisit(restoredVisit);
       const server: RestoredVisit | null = await source.restore(restoredVisit.id_sesi);
-      if (!active) return;
+      if (!active || activeVisitId.current !== restoredVisit.id_sesi) return;
       if (server !== null) {
         if (server.visit.start_time === undefined) throw new Error("Server tidak mengirim waktu mulai kunjungan.");
         local = mergeServerProgress(local, server.progress, server.visit.profil);
@@ -136,6 +138,7 @@ export function useVisitProgress(source: StoriesSource): VisitProgressState {
   function startVisit(next: Visit): void {
     const startedAt: number = next.startedAt ?? (next.start_time ? Date.parse(next.start_time) : Date.now());
     const withStart: Visit = { ...next, startedAt };
+    activeVisitId.current = next.id_sesi;
     setVisit(withStart);
     setProgress({});
     setRewards({ totalPoints: 0, badges: [] });
@@ -145,12 +148,12 @@ export function useVisitProgress(source: StoriesSource): VisitProgressState {
   }
 
   async function replaceVisit(next: Visit): Promise<void> {
-    if (visit === null || next.id_sesi !== visit.id_sesi) throw new Error("Sesi personalisasi tidak cocok dengan kunjungan aktif.");
+    if (next.id_sesi !== activeVisitId.current) throw new Error(`Sesi tidak cocok dengan kunjungan aktif: idSesi=${next.id_sesi}`);
     const startedAt: number | undefined = next.start_time === undefined ? next.startedAt : Date.parse(next.start_time);
     if (startedAt === undefined || !Number.isFinite(startedAt)) throw new Error("Sesi tidak mengirim waktu mulai kunjungan yang valid.");
     const updated: Visit = { ...next, startedAt };
     await AsyncStorage.setItem(visitKey(source.kind), JSON.stringify(updated));
-    setVisit(updated);
+    if (activeVisitId.current === next.id_sesi) setVisit(updated);
   }
 
   function update(poiId: string, patch: Partial<PoiProgress>): void {
@@ -181,17 +184,20 @@ export function useVisitProgress(source: StoriesSource): VisitProgressState {
     });
   }
 
-  function endVisit(): void {
-    setError(null);
-    if (visit !== null) {
-      AsyncStorage.removeItem(progressKey(source.kind, visit.id_sesi)).catch((cause: unknown): void =>
-        warn("gea_progress_clear_failed", cause)
-      );
+  async function endVisit(): Promise<void> {
+    const currentId: string | null = activeVisitId.current;
+    activeVisitId.current = null;
+    try {
+      await AsyncStorage.removeItem(visitKey(source.kind));
+    } catch (cause: unknown) {
+      activeVisitId.current = currentId;
+      setError(readableError(cause));
+      throw cause;
     }
+    setError(null);
     setVisit(null);
     setProgress({});
     setRewards({ totalPoints: 0, badges: [] });
-    AsyncStorage.removeItem(visitKey(source.kind)).catch((cause: unknown): void => warn("gea_visit_clear_failed", cause));
   }
 
   return {

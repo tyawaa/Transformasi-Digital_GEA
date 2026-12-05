@@ -5,19 +5,14 @@ export type ExploreMode = "biasa" | "tanpa-layar";
 
 const STORAGE_KEY = "gea.eyesfree.v1";
 
-// Nilai terakhir di memori supaya peta langsung tahu pilihan dari preferensi tanpa menunggu penyimpanan.
-let current: ExploreMode | null = null;
-
 export async function readExploreMode(): Promise<ExploreMode | null> {
-  if (current !== null) return current;
   const raw: string | null = await AsyncStorage.getItem(STORAGE_KEY);
-  current = raw === "on" ? "tanpa-layar" : raw === "off" ? "biasa" : null;
-  return current;
+  if (raw === null) return null;
+  if (raw === "on") return "tanpa-layar";
+  if (raw === "off") return "biasa";
+  throw new TypeError(`Mode jelajah tersimpan tidak valid: key=${STORAGE_KEY}, value=${raw}`);
 }
 
-export function saveExploreMode(mode: ExploreMode): void {
-  current = mode;
-  AsyncStorage.setItem(STORAGE_KEY, mode === "tanpa-layar" ? "on" : "off").catch((cause: unknown): void => {
-    console.warn("gea_explore_mode_save_failed", { error: cause instanceof Error ? cause.message : String(cause) });
-  });
+export async function saveExploreMode(mode: ExploreMode): Promise<void> {
+  await AsyncStorage.setItem(STORAGE_KEY, mode === "tanpa-layar" ? "on" : "off");
 }

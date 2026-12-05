@@ -4,10 +4,12 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   type StyleProp,
   StyleSheet,
   useWindowDimensions,
   View,
+  type ViewInstance,
   type ViewStyle,
 } from "react-native";
 import { colors, componentColors, radius, shadows } from "../../../design/tokens";
@@ -55,8 +57,8 @@ export function FrameStage(
 ): ReactElement {
   const { width, height } = useWindowDimensions();
   const scale: number = Math.min(width / FRAME_W, height / FRAME_H);
-  const rootRef = useRef<View>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const rootRef = useRef<ViewInstance>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const frameH: number = Math.max(FRAME_H, frameHeight);
   // Jarak atas sama seperti frame 844 yang ditengahkan; transform scale berpusat di tengah frame.
   const offsetTop: number = (height - FRAME_H * scale) / 2;

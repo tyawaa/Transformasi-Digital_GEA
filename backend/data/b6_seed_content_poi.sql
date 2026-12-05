@@ -317,3 +317,5 @@ update public.quest set poin_anak=15,batas_percobaan_anak=4,wajib_badge_anak=tru
 update public.quest set poin_anak=10,batas_percobaan_anak=3,wajib_badge_anak=false where id_quest='40000000-0000-4000-8000-000000000025';
 update public.quest set poin_anak=25,batas_percobaan_anak=4,wajib_badge_anak=true where id_quest='40000000-0000-4000-8000-000000000010';
 update public.quest set poin_anak=15,batas_percobaan_anak=4,wajib_badge_anak=false where id_quest='40000000-0000-4000-8000-000000000026';
+
+select private.seed_english_poi_content();

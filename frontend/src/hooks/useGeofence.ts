@@ -7,12 +7,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { type Checkpoint, distanceMeters, type Fix, nearestInside, stepGeofence } from "../domain/geofence";
 import { prepareVisitorLocation, type LocationIssue } from "../services/location";
 import { createLocationFeed, type LocationFailureCode, type LocationFeed, LocationFeedError, type LocationSample, LOCATION_MAX_AGE_MS, LOCATION_WAIT_MS } from "../services/locationFeed";
 
-export type GeofenceStatus = "off" | "watching" | "no_permission" | "error" | "simulated";
+export type GeofenceStatus = "off" | "watching" | "no_permission" | "permission_blocked" | "error" | "simulated";
 
 export type GeofenceState = {
   readonly status: GeofenceStatus;
@@ -128,6 +128,14 @@ export function useGeofence(
 
   useEffect((): (() => void) => (): void => feed.reset(), [feed, visitId]);
 
+  useEffect((): (() => void) | undefined => {
+    if (visitId === null || status !== "permission_blocked" || Platform.OS === "web") return undefined;
+    const subscription = AppState.addEventListener("change", (state): void => {
+      if (state === "active") setWatchRevision((revision: number): number => revision + 1);
+    });
+    return (): void => subscription.remove();
+  }, [status, visitId]);
+
   // GPS asli (dimatikan saat simulasi aktif).
   useEffect((): (() => void) | undefined => {
     if (visitId === null || simulated !== null) return undefined;
@@ -145,7 +153,8 @@ export function useGeofence(
       setActive(null);
       setCard(null);
       setError(cause.message);
-      setStatus(cause instanceof LocationFeedError && cause.code === "LOCATION_PERMISSION_DENIED" ? "no_permission" : "error");
+      const code: string = cause instanceof LocationFeedError ? cause.code : cause.name;
+      setStatus(code === "LOCATION_PERMISSION_BLOCKED" ? "permission_blocked" : code === "LOCATION_PERMISSION_DENIED" ? "no_permission" : "error");
     }
     (async (): Promise<void> => {
       try {
@@ -157,8 +166,10 @@ export function useGeofence(
           if (cancelled) return;
           if (issue !== null) {
             failWatch(new LocationFeedError(
-              issue === "permission_denied" || issue === "permission_blocked" ? "LOCATION_PERMISSION_DENIED" : "LOCATION_UNAVAILABLE",
-              `Lokasi belum dapat dipantau (${issue}). Periksa izin dan layanan lokasi, lalu coba lagi.`,
+              issue === "permission_blocked" ? "LOCATION_PERMISSION_BLOCKED"
+                : issue === "permission_denied" ? "LOCATION_PERMISSION_DENIED" : "LOCATION_UNAVAILABLE",
+              issue === "permission_blocked" ? "Izinkan lokasi di pengaturan aplikasi, lalu kembali ke GEA."
+                : `Lokasi belum dapat dipantau (${issue}). Periksa izin dan layanan lokasi, lalu coba lagi.`,
             ));
             return;
           }
@@ -166,7 +177,9 @@ export function useGeofence(
           const permission: Location.LocationPermissionResponse = await Location.getForegroundPermissionsAsync();
           if (cancelled) return;
           if (!permission.granted) {
-            failWatch(new LocationFeedError("LOCATION_PERMISSION_DENIED", "Izin lokasi belum diberikan. Tekan Periksa lokasi lagi untuk mengaktifkannya."));
+            failWatch(permission.canAskAgain || Platform.OS === "web"
+              ? new LocationFeedError("LOCATION_PERMISSION_DENIED", "Izin lokasi belum diberikan. Tekan Periksa lokasi lagi untuk mengaktifkannya.")
+              : new LocationFeedError("LOCATION_PERMISSION_BLOCKED", "Izinkan lokasi di pengaturan aplikasi, lalu kembali ke GEA."));
             return;
           }
         }

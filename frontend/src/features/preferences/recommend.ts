@@ -2,7 +2,7 @@
 import { museumPoiByCode } from "../../data/museum.ts";
 import type { Profile } from "../../domain/contracts";
 import type { Preferences } from "./usePreferences";
-import { visitWindow, type VisitWindow } from "./visitTiming.ts";
+import { visitWindow } from "./visitTiming.ts";
 
 export const ageOptions = ["7-12 Tahun", "13-17 Tahun", "18-24 Tahun", ">24 Tahun"] as const;
 
@@ -70,7 +70,16 @@ export function recommendRoute(
   now: Date,
 ): Route | null {
   if (prefs === null || available.length === 0) return null;
-  const budget: VisitWindow = visitWindow(prefs.duration, now.getTime());
+  const budget = visitWindow(prefs.duration, now.getTime());
+  return recommendRouteForBudget(prefs, available, budget.budgetMinutes, budget.closingLimited);
+}
+
+export function recommendRouteForBudget(
+  prefs: Preferences,
+  available: readonly string[],
+  budgetMinutes: number,
+  closingLimited: boolean,
+): Route {
   const lowPriority = (code: string): boolean => Number(code.slice(1)) > HIGH_PRIORITY_LAST;
   const walk = (code: string): number => {
     const index: number = walkOrder.indexOf(code);
@@ -83,7 +92,7 @@ export function recommendRoute(
   let total = 0;
   for (const code of [...available].sort((a: string, b: string): number => score(b) - score(a) || walk(a) - walk(b))) {
     const minutes: number = poiMinutes(code);
-    if (total + minutes > budget.budgetMinutes) continue;
+    if (total + minutes > budgetMinutes) continue;
     picked.push(code);
     total += minutes;
   }
@@ -97,6 +106,6 @@ export function recommendRoute(
     topics: routeTopics,
     duration: prefs.duration,
     totalMinutes: total,
-    closingLimited: budget.closingLimited,
+    closingLimited,
   };
 }

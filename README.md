@@ -40,7 +40,7 @@ npm --version
 | Kebutuhan | Tambahan yang diperlukan |
 | --- | --- |
 | Mencoba tampilan di browser | Browser; Python 3 jika memakai `npm run demo` atau skrip server statis |
-| Menjalankan di HP lewat Expo Go | Expo Go yang cocok dengan Expo SDK 57 proyek ini; HP dan laptop dapat saling terhubung |
+| Menjalankan di HP lewat Expo Go | Expo Go untuk SDK 58 dan koneksi antara HP dan laptop |
 | Memakai backend cloud tim | URL project dan publishable key dari tim; internet |
 | Menjalankan backend di laptop sendiri | Docker Desktop yang sudah berjalan; dependency backend |
 | Membuat APK dengan model foto | Windows, PowerShell 7 (`pwsh`), Python 3.11–3.13, JDK 17, Android SDK dan alat build native |
@@ -134,6 +134,7 @@ dipindai dari dalam aplikasi. Berikan izin kamera dan lokasi saat menguji QR/GPS
 Jika jaringan LAN tidak dapat diakses, tersedia:
 
 ```powershell
+npx expo login
 npm run start:tunnel
 ```
 
@@ -317,7 +318,7 @@ npm test
 | Tampilan/data berbeda dari laptop lain | Cocokkan versi kode, `.env`, mode mock/API, sayap peta, foto lokal, dan progres tersimpan; build statis/APK perlu dibuat ulang |
 | Masih tampil mode uji setelah beralih API | `npm run demo` selalu mock; gunakan `npm start`/`npm run web` dengan variabel sumber kosong |
 | HP tidak bisa membuka aplikasi/API | Periksa Wi-Fi, IP LAN, firewall, serta perbedaan alamat server Expo dan backend |
-| Expo Go menolak SDK | Cocokkan Expo Go dengan SDK 57 proyek; tunnel tidak mengubah versi SDK |
+| Expo Go menolak SDK | Gunakan Expo Go untuk SDK 58 |
 | `python` atau `pwsh` tidak ditemukan | Pasang alat sesuai jalur yang dipakai dan buka ulang terminal; skrip `npm run demo` memanggil `python` |
 | Port 8081 dipakai | Hentikan server lama melalui terminalnya; untuk Expo pilih port lain dengan `npm start -- --port 8082` dan sesuaikan CORS backend jika memakai web/API |
 | Error CORS | Cocokkan origin browser dengan `GEA_ALLOWED_ORIGINS`; `localhost` dan `127.0.0.1` adalah origin berbeda |
