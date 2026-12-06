@@ -156,6 +156,7 @@ function Home(): ReactElement {
   const [recommendedCode, setRecommendedCode] = useState<string | null>(null);
   const [closedAcknowledged, setClosedAcknowledged] = useState<boolean>(false);
   const [mapDestination, setMapDestination] = useState<"exit" | "pois">("pois");
+  const [newVisitPersonalizationPending, setNewVisitPersonalizationPending] = useState<boolean>(false);
   const automaticFinishAttempt = useRef<string | null>(null);
   const newSessionPending = useRef<boolean>(false);
   useEffect((): void => {
@@ -170,12 +171,13 @@ function Home(): ReactElement {
   const [savingPlan, setSavingPlan] = useState<boolean>(false);
   // Pulihkan jawaban dari sesi server; draft perangkat hanya dipakai sebelum sesi memiliki rencana.
   useEffect((): void => {
-    if (visit?.personalization == null || preferences.state === "loading") return;
+    if (visit?.personalization == null || preferences.state === "loading" || newVisitPersonalizationPending) return;
     if (JSON.stringify(visit.personalization) !== JSON.stringify(preferences.preferences)) preferences.save(visit.personalization);
-  }, [visit?.personalization, preferences.state]);
+  }, [visit?.personalization, preferences.state, newVisitPersonalizationPending]);
   useEffect((): (() => void) | undefined => {
     if (!visitState.ready || storiesSource.kind !== "api" || visit === null ||
-      visit.status !== "aktif" || museumClosed || visit.personalization != null || preferences.preferences === null) return undefined;
+      visit.status !== "aktif" || museumClosed || visit.personalization != null || preferences.preferences === null ||
+      newVisitPersonalizationPending) return undefined;
     let active: boolean = true;
     setSavingPlan(true);
     setPlanError(null);
@@ -190,7 +192,7 @@ function Home(): ReactElement {
       if (active) setSavingPlan(false);
     });
     return (): void => { active = false; };
-  }, [visitState.ready, visit?.id_sesi, visit?.personalization, preferences.preferences]);
+  }, [visitState.ready, visit?.id_sesi, visit?.personalization, preferences.preferences, newVisitPersonalizationPending]);
 
   async function savePreferences(value: Preferences): Promise<void> {
     await runOperation("stories", async (): Promise<void> => {
@@ -201,9 +203,13 @@ function Home(): ReactElement {
       } else if (visit !== null && startedAtMs !== null) {
         const deadline: number = JSON.stringify(value) === JSON.stringify(effectivePreferences) && endsAtMs !== null
           ? endsAtMs : visitWindow(value.duration, startedAtMs).endsAtMs;
-        await visitState.replaceVisit({ ...visit, personalization: preferencesSchema.parse(value), planned_end_at: new Date(deadline).toISOString() });
+        await visitState.replaceVisit({
+          ...visit, profil: profileForAge(value), personalization: preferencesSchema.parse(value),
+          planned_end_at: new Date(deadline).toISOString(),
+        });
       }
       preferences.save(value);
+      if (newVisitPersonalizationPending) setNewVisitPersonalizationPending(false);
     });
   }
   // Toast "Rute Untuk Anda" sekali saat kunjungan baru dimulai (dari peta awal).
@@ -440,12 +446,14 @@ function Home(): ReactElement {
       // QR pintu masuk: kunjungan dimulai (atau sudah aktif), langsung ke peta.
       if (result.kind === "entrance" || (result.kind === null && visit === null)) {
         if (visit === null) await beginVisit(result.token);
+        if (newVisitPersonalizationPending) preferences.reopen();
         setScreen({ name: "map" });
         return;
       }
       // QR zona: tetap di layar scan untuk QR koleksi berikutnya.
       if (result.kind === "zone") {
         if (visit === null) await beginVisit(result.token);
+        if (newVisitPersonalizationPending) preferences.reopen();
         const info: ZoneInfo | undefined = zones.find((z: ZoneInfo): boolean => z.code === result.code);
         setQrZoneIntro(info ?? null);
         setScanNotice(t(
@@ -461,6 +469,11 @@ function Home(): ReactElement {
           return;
         }
         await beginVisit(MOCK_ENTRANCE_TOKEN);
+        if (newVisitPersonalizationPending) {
+          preferences.reopen();
+          setScreen({ name: "map" });
+          return;
+        }
       }
       const target = result.poiId === null ? undefined : museumPoiById(result.poiId);
       if (target !== undefined && !wingEnabled(target.wing)) {
@@ -502,6 +515,7 @@ function Home(): ReactElement {
       session.reset();
       geofence.simulate(null);
       setScreen({ name: "map" });
+      setNewVisitPersonalizationPending(true);
       setRequestedPanel(null);
       setRecommendedCode(null);
       setClosedAcknowledged(false);
@@ -515,6 +529,15 @@ function Home(): ReactElement {
       setScanNotice(null);
       setLocationSplash(null);
       clearError();
+      if (storiesMockEnabled) {
+        setScanMessage(null);
+        setScanNotice(null);
+        setScanState("scanning");
+        setScreen({ name: "scan" });
+      } else {
+        setLocationSplash("fail");
+        void session.checkLocation();
+      }
     } catch (cause: unknown) {
       console.error("gea_new_visit_failed", { visitId: visit?.id_sesi, error: readableError(cause) });
     } finally { newSessionPending.current = false; }
@@ -523,6 +546,7 @@ function Home(): ReactElement {
   function closeLocationSplash(): void {
     setLocationSplash(null);
     if (onboarding.state === "show") onboarding.complete();
+    if (newVisitPersonalizationPending) preferences.reopen();
   }
   if (busy === "location" && locationSplash !== null) {
     return (
